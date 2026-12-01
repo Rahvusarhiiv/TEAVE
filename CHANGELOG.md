@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (unreleased)
+
+- Added a universal pure-Python wheel alongside the Rust-accelerated wheels.
+  Both PII scanners use the same candidate patterns and span contract.
+- Added `teave.PII_BACKEND` to report which scanner is installed.
+
 ## 0.1.0
 
 - Typed, offline-first text indexing API for Estonian, Finnish, Latvian and Russian.

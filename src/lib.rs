@@ -71,19 +71,7 @@ fn iban(s: &str) -> Option<&'static str> {
         .filter(|b| *b != b' ')
         .map(|b| b.to_ascii_uppercase())
         .collect();
-    let expected = match compact.get(..2)? {
-        b"EE" | b"LT" => 20,
-        b"FI" | b"NL" | b"DK" => 18,
-        b"LV" | b"CH" => 21,
-        b"DE" | b"GB" => 22,
-        b"FR" | b"IT" => 27,
-        b"SE" | b"ES" => 24,
-        b"NO" => 15,
-        _ => return None,
-    };
-    if compact.len() != expected {
-        return None;
-    }
+    // The shared candidate patterns already enforce country and length.
     let remainder = compact[4..]
         .iter()
         .chain(&compact[..4])
@@ -125,31 +113,26 @@ fn card(s: &str) -> Option<&'static str> {
 }
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    let mut rules: Vec<Rule> = vec![
-        ("EMAIL_ADDRESS", Regex::new(r"(?i)\b[A-Z0-9._%+\-]{1,64}@[A-Z0-9](?:[A-Z0-9\-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9\-]{0,61}[A-Z0-9])?){0,8}\.[A-Z]{2,63}\b").unwrap(), syntax),
-        ("URL", Regex::new(r#"(?i)\b(?:https?://|www\.)[^\s<>"]{1,2048}"#).unwrap(), syntax),
-        ("IP_ADDRESS", Regex::new(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b").unwrap(), ip),
-        ("IP_ADDRESS", Regex::new(r"(?i)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}").unwrap(), ip),
-        ("EE_PERSONAL_CODE", Regex::new(r"\b[1-6][0-9]{10}\b").unwrap(), estonian_id),
-        ("FI_PERSONAL_CODE", Regex::new(r"(?i-u:\b[0-9]{6}[+YXWVUABCDEF-][0-9]{3}[0-9A-Z]\b)").unwrap(), finnish_id),
-        ("CREDIT_CARD", Regex::new(r"\b[3-6](?:[ -]?[0-9]){12,18}\b").unwrap(), card),
-    ];
-    for (countries, length) in [
-        ("EE|LT", 20),
-        ("FI|NL|DK", 18),
-        ("LV|CH", 21),
-        ("DE|GB", 22),
-        ("FR|IT", 27),
-        ("SE|ES", 24),
-        ("NO", 15),
-    ] {
-        let pattern = format!(
-            r"(?i-u:\b(?:{countries})[0-9]{{2}}(?: ?[A-Z0-9]){{{}}}\b)",
-            length - 4
-        );
-        rules.push(("IBAN_CODE", Regex::new(&pattern).unwrap(), iban));
-    }
-    rules
+    include_str!("../python/teave/_pii_patterns.tsv")
+        .lines()
+        .map(|line| -> Rule {
+            let (kind, pattern) = line.split_once('\t').expect("PII rule has two fields");
+            let validate = match kind {
+                "EMAIL_ADDRESS" | "URL" => syntax,
+                "IP_ADDRESS" => ip,
+                "EE_PERSONAL_CODE" => estonian_id,
+                "FI_PERSONAL_CODE" => finnish_id,
+                "CREDIT_CARD" => card,
+                "IBAN_CODE" => iban,
+                _ => panic!("Unknown PII rule kind {kind}"),
+            };
+            (
+                kind,
+                Regex::new(pattern).expect("Invalid PII rule regex"),
+                validate,
+            )
+        })
+        .collect()
 });
 
 fn scan(text: &str) -> Vec<Hit> {

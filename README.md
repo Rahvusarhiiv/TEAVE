@@ -5,10 +5,16 @@ of Estonia. TEAVE is an offline-first Python library for indexing Estonian (`et`
 Finnish (`fi`), Latvian (`lv`) and Russian (`ru`) text. This is an alpha release.
 
 ```bash
-python -m pip install TEAVE  # once the first release has been published
+python -m pip install TEAVE
 # or, from this checkout, with a Rust toolchain:
 python -m pip install .
 ```
+
+TEAVE releases include a universal Python wheel and platform wheels with a
+Rust-accelerated PII scanner. A matching native wheel is normally preferred for
+the same release; other platforms can install the Python wheel with no compiler.
+`teave.PII_BACKEND` reports `"rust"` or `"python"`. The Python scanner preserves
+offsets and batch ordering, but scans sequentially.
 
 ```python
 from dataclasses import asdict
@@ -136,12 +142,12 @@ targeting a source-language percentage.
 
 ### Integration
 
-Python servers and a future Python-backed Hugging Face Space can import TEAVE
-directly. The existing browser-only TeXplorer cannot install native CPython wheels.
-Its current Python date adapter and browser ONNX model transport can stay in
-place. A future browser port can expose the Rust scanner through WebAssembly and
-keep Transformers.js for inference; use the same Unicode span contract and shared
-golden fixtures. This revision does not modify or redeploy the demo.
+Python servers can import TEAVE directly. Pyodide can use the universal wheel
+for PII and dates without compiling Rust, but may need dependencies provisioned
+explicitly: the demo already bundles `langdetect` (whose PyPI wheel is not tagged
+for Python 3), and `phonenumbers` is available as a pure-Python wheel. TEAVE's
+desktop native wheels and optional desktop inference runtimes are not browser
+builds. This revision does not modify or redeploy TeXplorer.
 
 See [RELEASING.md](RELEASING.md) for builds, CI and Trusted Publishing. TEAVE is
 licensed under GPL-3.0-only; see [LICENSE](LICENSE).

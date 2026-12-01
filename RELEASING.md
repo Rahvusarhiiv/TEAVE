@@ -1,6 +1,6 @@
 # Release TEAVE
 
-Pull requests and merges to main test an sdist and platform wheels. A **version
+Pull requests and merges to main test an sdist, a universal wheel, and platform wheels. A **version
 tag on a commit already in main** runs the same checks, then publishes those
 artifacts; ordinary pushes do not publish. PyPI versions are immutable, so
 automatically uploading the same version on every commit would fail.
@@ -36,11 +36,19 @@ automatically uploading the same version on every commit would fail.
 
 The publishing job alone receives OIDC rights and does not check out or execute
 repository code. Artifacts are produced and tested by separate read-only jobs.
-Wheels target standard CPython (stable ABI starting at 3.10): Linux x86-64/ARM64
-(glibc 2.28+), macOS Intel/Apple Silicon, and Windows x64. Other compatible
-platforms can build the source archive with Rust. The optional PyTorch and
-ONNX backends depend on their runtime wheel availability. The browser is not
-a wheel target.
+Native wheels target standard CPython (stable ABI starting at 3.10): Linux
+x86-64/ARM64 (glibc 2.28+), macOS Intel/Apple Silicon, and Windows x64. The
+universal `py3-none-any` wheel uses the same version and project metadata and
+doesn't contain the extension. The optional PyTorch and ONNX backends depend
+on their runtime wheel availability.
+
+To build just the fallback on a build host with Python 3.11+:
+
+```bash
+python -m pip install build tomli-w twine
+python tools/build_pure_wheel.py --outdir dist
+python -m twine check --strict dist/*-py3-none-any.whl
+```
 
 Local checks with Rust and CPython installed:
 

@@ -9,12 +9,12 @@ from ._dates.dates import extract_dates as _extract_dates
 from ._dates.schemas import DateSpan
 from ._language import Language, LanguageError, detect_language, resolve_language
 from ._ner import EntitySpan, NERBackend, OnnxNER, TransformerNER, checked_entities
-from ._pii import PIISpan, _pii_many, default_workers, recognize_pii, redact
+from ._pii import PII_BACKEND, PIISpan, _pii_many, default_workers, recognize_pii, redact
 
 __version__ = version("TEAVE")
 __all__ = [
     "Analysis", "Analyzer", "DateSpan", "EntitySpan", "Language", "LanguageError",
-    "NERBackend", "OnnxNER", "TransformerNER", "PIISpan", "detect_language", "recognize_datetimes",
+    "NERBackend", "OnnxNER", "TransformerNER", "PII_BACKEND", "PIISpan", "detect_language", "recognize_datetimes",
     "recognize_entities", "recognize_pii", "redact",
 ]
 

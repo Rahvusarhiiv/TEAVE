@@ -30,6 +30,8 @@ jobs:
       - run: maturin sdist --out dist
       - run: python -m twine check --strict dist/*
       - name: Build and test from source archive
+        env:
+          TEAVE_EXPECT_BACKEND: rust
         run: |
           python -m pip install dist/*.tar.gz pytest
           python -m pytest -q
@@ -37,6 +39,35 @@ jobs:
         with:
           name: dist-sdist
           path: dist/*.tar.gz
+          if-no-files-found: error
+
+  pure-wheel:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build the universal wheel without compiling Rust
+        run: |
+          python -m pip install build tomli-w twine
+          python tools/build_pure_wheel.py --outdir dist
+          python -m twine check --strict dist/*-py3-none-any.whl
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"
+      - name: Test the fallback on minimum Python
+        env:
+          TEAVE_EXPECT_BACKEND: python
+        run: |
+          python -m pip install dist/*-py3-none-any.whl pytest
+          python -m pytest -q
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-pure-python
+          path: dist/*-py3-none-any.whl
           if-no-files-found: error
 
   wheels:
@@ -70,6 +101,8 @@ jobs:
           args: --release --locked --compatibility pypi --out dist -i ${{ runner.os == 'Windows' && 'python' || 'python3.10' }}
       - name: Install and test the wheel on minimum Python
         shell: bash
+        env:
+          TEAVE_EXPECT_BACKEND: rust
         run: |
           python -m pip install dist/*.whl pytest twine
           python -m twine check --strict dist/*
@@ -89,7 +122,7 @@ jobs:
 
   publish:
     if: github.repository == 'Rahvusarhiiv/TEAVE' && github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [source, wheels]
+    needs: [source, wheels, pure-wheel]
     runs-on: ubuntu-24.04
     environment:
       name: pypi

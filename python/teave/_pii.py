@@ -7,7 +7,16 @@ import phonenumbers
 
 from ._dates.span_index import SpanIndex
 from ._language import Language, resolve_language
-from ._native import Scanner
+try:
+    from ._native import Scanner
+except ModuleNotFoundError as exc:
+    # Do not silently hide a broken native wheel or one of its dependencies.
+    if exc.name != f"{__package__}._native":
+        raise
+    from ._python_scanner import Scanner
+    PII_BACKEND = "python"
+else:
+    PII_BACKEND = "rust"
 
 _REGIONS = {"et": "EE", "fi": "FI", "lv": "LV", "ru": "RU"}
 _NativeRow = tuple[int, int, str, str]

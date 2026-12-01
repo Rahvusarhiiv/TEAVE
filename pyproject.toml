@@ -1,0 +1,44 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "TEAVE"
+dynamic = ["version"]
+description = "Local text indexing for Estonian, Finnish, Latvian and Russian"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{name = "Rahvusarhiiv (National Archives of Estonia)"}]
+keywords = ["text indexing", "named entity recognition", "PII", "archives", "multilingual"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
+    "Topic :: Text Processing :: Linguistic",
+    "Typing :: Typed",
+]
+dependencies = ["langdetect>=1.0.9,<2", "phonenumbers>=9,<10"]
+
+[project.optional-dependencies]
+ner = ["torch>=2.6,<3", "transformers>=5.0,<6", "numpy>=1.26,<3", "huggingface-hub>=1,<2"]
+onnx = ["onnxruntime>=1.20,<2", "tokenizers>=0.21,<1", "numpy>=1.26,<3"]
+test = ["pytest>=8,<10"]
+
+[project.urls]
+Repository = "https://github.com/Rahvusarhiiv/TEAVE"
+Issues = "https://github.com/Rahvusarhiiv/TEAVE/issues"
+Changelog = "https://github.com/Rahvusarhiiv/TEAVE/blob/main/CHANGELOG.md"
+TeXplorer = "https://huggingface.co/spaces/Rahvusarhiiv/ArchXAI_TeXplorer_Demo"
+
+[tool.maturin]
+python-source = "python"
+module-name = "teave._native"
+features = ["pyo3/extension-module"]
+include = [{path = "tests/**", format = "sdist"}]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

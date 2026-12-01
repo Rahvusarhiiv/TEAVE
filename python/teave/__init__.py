@@ -1,0 +1,87 @@
+"""TEAVE — Tools for Extraction, Analysis, Validation and Enrichment."""
+
+from dataclasses import dataclass
+from functools import lru_cache
+from importlib.metadata import version
+from typing import Iterable, Literal
+
+from ._dates.dates import extract_dates as _extract_dates
+from ._dates.schemas import DateSpan
+from ._language import Language, LanguageError, detect_language, resolve_language
+from ._ner import EntitySpan, NERBackend, OnnxNER, TransformerNER, checked_entities
+from ._pii import PIISpan, _pii_many, default_workers, recognize_pii, redact
+
+__version__ = version("TEAVE")
+__all__ = [
+    "Analysis", "Analyzer", "DateSpan", "EntitySpan", "Language", "LanguageError",
+    "NERBackend", "OnnxNER", "TransformerNER", "PIISpan", "detect_language", "recognize_datetimes",
+    "recognize_entities", "recognize_pii", "redact",
+]
+
+Task = Literal["datetime", "pii", "ner"]
+
+
+@dataclass(frozen=True)
+class Analysis:
+    language: Language
+    dates: tuple[DateSpan, ...] = ()
+    pii: tuple[PIISpan, ...] = ()
+    entities: tuple[EntitySpan, ...] = ()
+
+
+def recognize_datetimes(text: str, language: str | None = None) -> tuple[DateSpan, ...]:
+    """Recognize dates, including supported ranges and times attached to dates."""
+    return tuple(_extract_dates(text, resolve_language(text, language)))
+
+
+@lru_cache(maxsize=1)
+def _default_ner() -> TransformerNER:
+    return TransformerNER()
+
+
+def recognize_entities(text: str, language: str | None = None, *, backend: NERBackend | None = None) -> tuple[EntitySpan, ...]:
+    """Recognize names, fetching a full-precision checkpoint if needed."""
+    return checked_entities(text, resolve_language(text, language), backend if backend is not None else _default_ner())
+
+
+class Analyzer:
+    """Compose tasks; request NER explicitly or supply a backend."""
+
+    def __init__(self, *, ner: NERBackend | None = None, workers: int | None = None) -> None:
+        self.ner = ner
+        self.workers = default_workers() if workers is None else workers
+        if isinstance(self.workers, bool) or not isinstance(self.workers, int) or not 1 <= self.workers <= 32:
+            raise ValueError("workers must be an integer between 1 and 32")
+
+    def _tasks(self, tasks: Iterable[Task] | None) -> frozenset[Task]:
+        selected = frozenset(tasks if tasks is not None else
+                             ("datetime", "pii", "ner") if self.ner is not None else ("datetime", "pii"))
+        if selected - {"datetime", "pii", "ner"}:
+            raise ValueError("Choose datetime, pii or ner")
+        return selected
+
+    def analyze(self, text: str, language: str | None = None, *, tasks: Iterable[Task] | None = None) -> Analysis:
+        selected = self._tasks(tasks)
+        lang = resolve_language(text, language)
+        pii = recognize_pii(text, lang) if "pii" in selected else ()
+        return self._combine(text, lang, selected, pii)
+
+    def analyze_many(self, texts: Iterable[str], language: str | None = None, *,
+                     tasks: Iterable[Task] | None = None) -> list[Analysis]:
+        """Analyze a bounded batch in input order; with no language, detect per document."""
+        selected = self._tasks(tasks)
+        if isinstance(texts, str):
+            raise TypeError("Pass an iterable of documents, not a single str")
+        docs = list(texts)
+        languages = [resolve_language(text, language) for text in docs]
+        if not docs:
+            return []
+        pii = _pii_many(docs, languages, min(self.workers, len(docs))) if "pii" in selected else [()] * len(docs)
+        return [self._combine(text, lang, selected, spans)
+                for text, lang, spans in zip(docs, languages, pii, strict=True)]
+
+    def _combine(self, text: str, lang: Language, tasks: frozenset[Task],
+                 pii: tuple[PIISpan, ...]) -> Analysis:
+        dates = tuple(_extract_dates(text, lang)) if "datetime" in tasks else ()
+        entities = recognize_entities(text, lang, backend=self.ner) if "ner" in tasks else ()
+        return Analysis(lang, dates, pii, entities)

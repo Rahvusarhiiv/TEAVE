@@ -1,0 +1,106 @@
+name: Build, test and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Require release tag to match a reviewed main version
+        if: github.ref_type == 'tag'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          python -c 'import os, re, tomllib; version = tomllib.load(open("Cargo.toml", "rb"))["package"]["version"]; assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) and os.environ["GITHUB_REF_NAME"] == "v" + version, "Release tag must match the stable Cargo.toml version"'
+      - run: cargo fmt --check
+      - run: python -m pip install maturin==1.16.0 twine
+      - run: maturin sdist --out dist
+      - run: python -m twine check --strict dist/*
+      - name: Build and test from source archive
+        run: |
+          python -m pip install dist/*.tar.gz pytest
+          python -m pytest -q
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: v1.16.0
+          target: ${{ matrix.target }}
+          manylinux: "2_28"
+          args: --release --locked --compatibility pypi --out dist -i ${{ runner.os == 'Windows' && 'python' || 'python3.10' }}
+      - name: Install and test the wheel on minimum Python
+        shell: bash
+        run: |
+          python -m pip install dist/*.whl pytest twine
+          python -m twine check --strict dist/*
+          python -m pytest -q
+      - if: matrix.target == 'x86_64-unknown-linux-gnu'
+        name: Test native inference with synthetic models
+        shell: bash
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6,<3'
+          python -m pip install 'teave[ner,onnx]' onnx
+          python -m pytest -q tests/test_onnx.py tests/test_model_download.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    if: github.repository == 'Rahvusarhiiv/TEAVE' && github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [source, wheels]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/TEAVE/
+    concurrency: teave-pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

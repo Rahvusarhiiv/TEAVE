@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
-authors = [{name = "Rahvusarhiiv (National Archives of Estonia)"}]
+authors = [{name = "Rahvusarhiiv (The National Archives of Estonia)"}]
 keywords = ["text indexing", "named entity recognition", "PII", "archives", "multilingual"]
 classifiers = [
     "Development Status :: 3 - Alpha",

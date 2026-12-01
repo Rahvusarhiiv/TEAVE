@@ -1,24 +1,23 @@
 // This module is delivered by the TEAVE wheel. The host supplies the browser
 // Transformers.js runtime, not predictions or a language/model table.
-export function createBrowserEngine(runtime, {modelBase, files = [], wasmPaths, emit = ()=>{}} = {}) {
+export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{}} = {}) {
   const {env, AutoTokenizer, AutoModelForTokenClassification} = runtime;
-  const localFiles = new Map();
-  for (const file of files) {
-    const parts = file.webkitRelativePath.split('/');
-    const index = parts.findIndex(part=>['xlm-roberta-ner','finbert-ner','rubert-multiconer'].includes(part));
-    if(index>=0) localFiles.set(parts.slice(index).join('/'),file);
-  }
-  const base = !files.length && modelBase ? new URL(modelBase) : null;
-  if (base && (base.username || base.password || base.search || base.hash ||
-      (base.protocol!=='https:' && !(base.protocol==='http:' && ['localhost','127.0.0.1'].includes(base.hostname))))) {
+  if (!modelBase) throw new Error('No TEAVE FP32 model host is configured.');
+  const base = new URL(modelBase);
+  const loopback = ['localhost','127.0.0.1'];
+  const localPreview = base.protocol==='http:' && loopback.includes(base.hostname)
+    && loopback.includes(globalThis.location?.hostname);
+  if (base.username || base.password || base.search || base.hash ||
+      (base.protocol!=='https:' && !localPreview)) {
     throw new Error('TEAVE needs a credential-free HTTPS model host.');
   }
-  if (base && !base.pathname.endsWith('/')) base.pathname += '/';
+  if (!base.pathname.endsWith('/')) base.pathname += '/';
   const prefix='/__teave_models__/';
   env.allowLocalModels=true;
   env.allowRemoteModels=false;
   env.localModelPath=prefix;
-  // Avoid reusing a cache entry from another host or another selected folder.
+  // Avoid reusing a Transformers.js entry from a different host. Ordinary
+  // browser HTTP caching still uses the real, versioned asset URLs.
   env.useBrowserCache=false;
   env.fetch=async (input, options) => {
     const url=new URL(input instanceof Request ? input.url : input,globalThis.location.href);
@@ -29,12 +28,6 @@ export function createBrowserEngine(runtime, {modelBase, files = [], wasmPaths, 
     if (!/^[\w-]+\/(?:[\w.-]+\.json|onnx\/model\.onnx(?:_data(?:_\d+)?)?)$/.test(relative)) {
       throw new Error('Invalid FP32 model asset');
     }
-    if (files.length) {
-      const file=localFiles.get(relative);
-      return file ? new Response(file,{headers:{'Content-Length':String(file.size)}})
-                  : new Response(null,{status:404});
-    }
-    if (!base) throw new Error('Choose a TEAVE FP32 model folder in Settings.');
     return fetch(new URL(relative,base),{method:'GET',credentials:'omit',referrerPolicy:'no-referrer',signal:options?.signal});
   };
   const wasm=env.backends.onnx.wasm;
@@ -52,7 +45,6 @@ export function createBrowserEngine(runtime, {modelBase, files = [], wasmPaths, 
     if (!['wasm','webgpu'].includes(device) || !Number.isInteger(threads) || threads<1 || threads>32) {
       throw new Error('Invalid TEAVE execution settings');
     }
-    if (!base && !localFiles.size) throw new Error('Choose a TEAVE FP32 model folder in Settings.');
     const wanted=`${spec.id}:${device}`;
     if (key!==wanted) await dispose();
     const started=performance.now();
@@ -60,8 +52,8 @@ export function createBrowserEngine(runtime, {modelBase, files = [], wasmPaths, 
       emit(`Loading ${spec.source} · FP32`,.16);
       let response;
       try { response=await env.fetch(`${prefix}${spec.id}/provenance.json`,{signal:AbortSignal.timeout(15000)}); }
-      catch { throw new Error('TEAVE could not read the FP32 model host. Check its CORS policy or select a local folder.'); }
-      if (!response.ok) throw new Error(`The selected FP32 model source does not contain ${spec.id}.`);
+      catch { throw new Error('TEAVE could not read the FP32 model host. Check the connection and the host’s CORS policy.'); }
+      if (!response.ok) throw new Error(`The FP32 model host did not serve ${spec.id} (HTTP ${response.status}).`);
       const provenance=await response.json();
       if (provenance.dtype!=='fp32'||provenance.source_model!==spec.source||provenance.source_revision!==spec.revision) {
         throw new Error(`Expected the TEAVE FP32 export of ${spec.source} at ${spec.revision}.`);

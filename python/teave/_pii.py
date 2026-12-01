@@ -1,0 +1,74 @@
+from dataclasses import dataclass
+from functools import lru_cache
+import os
+from typing import Sequence
+
+import phonenumbers
+
+from ._dates.span_index import SpanIndex
+from ._language import Language, resolve_language
+from ._native import Scanner
+
+_REGIONS = {"et": "EE", "fi": "FI", "lv": "LV", "ru": "RU"}
+_NativeRow = tuple[int, int, str, str]
+
+
+@dataclass(frozen=True)
+class PIISpan:
+    start: int
+    end: int
+    label: str
+    validation: str
+
+
+@lru_cache(maxsize=4)
+def _scanner(workers: int) -> Scanner:
+    if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 32:
+        raise ValueError("workers must be an integer between 1 and 32")
+    return Scanner(workers)
+
+
+def default_workers() -> int:
+    return min(4, getattr(os, "process_cpu_count", os.cpu_count)() or 1)
+
+
+def _result(text: str, language: Language, raw: list[_NativeRow]) -> tuple[PIISpan, ...]:
+    spans = [PIISpan(*row) for row in raw]
+    occupied = SpanIndex(spans)
+    for phone in phonenumbers.PhoneNumberMatcher(text, _REGIONS[language], leniency=phonenumbers.Leniency.VALID):
+        if not occupied.any_overlap(phone.start, phone.end):
+            spans.append(PIISpan(phone.start, phone.end, "PHONE_NUMBER", "numbering-plan"))
+    return tuple(sorted(spans, key=lambda span: (span.start, span.end, span.label)))
+
+
+def recognize_pii(text: str, language: str | None = None) -> tuple[PIISpan, ...]:
+    """Return local PII candidates as source offsets, without copying sensitive values."""
+    lang = resolve_language(text, language)
+    return _result(text, lang, _scanner(1).scan(text))
+
+
+def _pii_many(texts: Sequence[str], languages: Sequence[Language], workers: int) -> list[tuple[PIISpan, ...]]:
+    raw = _scanner(workers).scan_many(list(texts))
+    return [_result(text, language, rows) for text, language, rows in zip(texts, languages, raw, strict=True)]
+
+
+def redact(text: str, spans: Sequence[PIISpan], *, replacement: str = "x") -> str:
+    """Mask alphanumeric characters in reviewed spans, preserving source offsets."""
+    if len(replacement) != 1:
+        raise ValueError("replacement must be one Unicode code point")
+    offsets: list[tuple[int, int]] = []
+    for span in sorted(spans, key=lambda item: (item.start, item.end)):
+        if not 0 <= span.start < span.end <= len(text):
+            raise ValueError("Span falls outside the source text")
+        if offsets and offsets[-1][1] >= span.start:
+            offsets[-1] = (offsets[-1][0], max(offsets[-1][1], span.end))
+        else:
+            offsets.append((span.start, span.end))
+    result: list[str] = []
+    cursor = 0
+    for start, end in offsets:
+        result.append(text[cursor:start])
+        result.append("".join(replacement if char.isalnum() else char for char in text[start:end]))
+        cursor = end
+    result.append(text[cursor:])
+    return "".join(result)

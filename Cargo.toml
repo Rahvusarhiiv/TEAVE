@@ -1,0 +1,21 @@
+[package]
+name = "teave-native"
+description = "Native pattern scanning for TEAVE"
+repository = "https://github.com/Rahvusarhiiv/TEAVE"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.27", features = ["abi3-py310"] }
+rayon = "1.11"
+regex = "1.12"
+
+[profile.release]
+lto = "thin"

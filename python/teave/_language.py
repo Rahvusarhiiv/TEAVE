@@ -14,13 +14,11 @@ class LanguageError(ValueError):
     """Language was unsupported or could not be established."""
 
 
-def detect_language(text: str, *, min_confidence: float = 0.75) -> Language:
-    """Detect language locally without forcing a choice from supported languages."""
+def language_candidates(text: str) -> tuple[tuple[str, float], ...]:
+    """Return local detector candidates, including unsupported languages."""
     global _factory
-    if not 0 <= min_confidence <= 1:
-        raise ValueError("min_confidence must be between zero and one")
     if not text.strip():
-        raise LanguageError("Empty text; supply an explicit language.")
+        return ()
     if _factory is None:
         with _lock:
             if _factory is None:
@@ -31,12 +29,24 @@ def detect_language(text: str, *, min_confidence: float = 0.75) -> Language:
     detector = _factory.create()
     try:
         detector.append(text)
-        best = detector.get_probabilities()[0]
-    except (LangDetectException, IndexError):
+        return tuple((candidate.lang, candidate.prob) for candidate in detector.get_probabilities())
+    except LangDetectException:
+        return ()
+
+
+def detect_language(text: str, *, min_confidence: float = 0.75) -> Language:
+    """Detect language locally without forcing a choice from supported languages."""
+    if not 0 <= min_confidence <= 1:
+        raise ValueError("min_confidence must be between zero and one")
+    if not text.strip():
+        raise LanguageError("Empty text; supply an explicit language.")
+    candidates = language_candidates(text)
+    if not candidates:
         raise LanguageError("No reliable language detected; pass language explicitly.") from None
-    if best.lang not in SUPPORTED_LANGUAGES or best.prob < min_confidence:
-        raise LanguageError(f"Detection returned {best.lang} ({best.prob:.0%}); pass et, fi, lv or ru explicitly.")
-    return cast(Language, best.lang)
+    best, probability = candidates[0]
+    if best not in SUPPORTED_LANGUAGES or probability < min_confidence:
+        raise LanguageError(f"Detection returned {best} ({probability:.0%}); pass et, fi, lv or ru explicitly.")
+    return cast(Language, best)
 
 
 def resolve_language(text: str, language: str | None) -> Language:

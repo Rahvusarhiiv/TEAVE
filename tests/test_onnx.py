@@ -7,6 +7,15 @@ import pytest
 from teave import OnnxNER, recognize_entities
 
 
+def test_onnx_does_not_fall_back_to_quantized_model(tmp_path):
+    pytest.importorskip("onnxruntime")
+    folder = tmp_path / "finbert-ner" / "onnx"
+    folder.mkdir(parents=True)
+    (folder / "model_quantized.onnx").touch()
+    with pytest.raises(FileNotFoundError, match=r"full-precision ONNX model: .*model\.onnx"):
+        recognize_entities("Mari Saar", "fi", backend=OnnxNER(tmp_path))
+
+
 def test_real_onnx_execution_with_synthetic_weights(tmp_path):
     onnx = pytest.importorskip("onnx")
     pytest.importorskip("onnxruntime")
@@ -35,7 +44,7 @@ def test_real_onnx_execution_with_synthetic_weights(tmp_path):
         [helper.make_tensor("weights", TensorProto.FLOAT, [6, 4], weights)],
     )
     onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=9),
-              folder / "onnx/model_quantized.onnx")
+              folder / "onnx/model.onnx")
     backend = OnnxNER(tmp_path, threads=2, window_tokens=8, stride=2, batch_size=3)
     text = "🪆 Mari Saar Helsingissä ja Helsinki. xx yy zz Mari Saar"
     entities = recognize_entities(text, "fi", backend=backend)

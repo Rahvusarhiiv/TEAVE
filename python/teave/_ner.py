@@ -4,14 +4,16 @@ import json
 import math
 from pathlib import Path
 from threading import RLock
-from typing import Any, Protocol, Sequence
+from typing import Any, Callable, Protocol, Sequence
 
 from ._language import Language, resolve_language
-from ._models import MODEL_FOLDERS, prepare_model as _prepare_model
+from ._models import MODELS, _Model, prepare_model as _prepare_model
 from ._pii import default_workers
 
 _LABELS = {"PER": "PERSON", "PERSON": "PERSON", "ORG": "ORGANIZATION", "ORGANIZATION": "ORGANIZATION",
-           "LOC": "LOCATION", "LOCATION": "LOCATION", "GPE": "LOCATION"}
+           "LOC": "LOCATION", "LOCATION": "LOCATION", "GPE": "LOCATION",
+           "CORP": "ORGANIZATION", "GRP": "ORGANIZATION"}
+_ONNX_FOLDERS = {"et": "xlm-roberta-ner", "fi": "finbert-ner", "lv": "xlm-roberta-ner", "ru": "rapido-ner"}
 
 
 @dataclass(frozen=True)
@@ -77,60 +79,39 @@ def _decode_crf(logits: Any, crf: dict, np: Any) -> Any:
     return np.asarray(path[::-1])
 
 
-class OnnxNER:
-    """Reuse a local ONNX Runtime CPU session across documents.
+@dataclass(frozen=True)
+class _Runtime:
+    np: Any
+    tokenizer: Any
+    labels: dict[int, str]
+    pad: int
+    batch_size: int
+    inputs: tuple[str, ...]
+    infer: Callable[[dict[str, list[list[int]]]], Any]
+    crf: dict | None = None
 
-    By default the first call fetches a pinned export from Hugging Face. Text
-    and inference stay local. One session is cached per instance.
-    """
 
-    def __init__(self, model_root: str | Path | None = None, *, cache_dir: str | Path | None = None,
-                 local_files_only: bool = False, threads: int | None = None, batch_size: int = 4,
-                 window_tokens: int = 512, stride: int = 64) -> None:
-        self.root = Path(model_root).resolve() if model_root is not None else None
-        self.cache_dir = Path(cache_dir).expanduser().resolve() if cache_dir is not None else None
-        self.local_files_only = local_files_only
-        self.threads = default_workers() if threads is None else threads
-        if (not 1 <= self.threads <= 32 or not 1 <= batch_size <= 32
-                or not 8 <= window_tokens <= 512 or not 0 <= stride < window_tokens - 2):
-            raise ValueError("Invalid thread, batch, window or stride setting")
+class _WindowedNER:
+    def __init__(self, *, batch_size: int, window_tokens: int, stride: int) -> None:
+        if not 1 <= batch_size <= 32 or not 8 <= window_tokens <= 512 or not 0 <= stride < window_tokens - 2:
+            raise ValueError("Invalid batch, window or stride setting")
         self.batch_size, self.window_tokens, self.stride = batch_size, window_tokens, stride
         self._lock = RLock()
         self._session = lru_cache(maxsize=1)(self._load)
 
-    def _load(self, folder_name: str) -> tuple:
-        try:
-            import numpy as np
-            import onnxruntime as ort
-            from tokenizers import Tokenizer
-        except ImportError as exc:
-            raise ImportError("Install TEAVE[ner] to use the ONNX backend.") from exc
-        folder = self._model_folder(folder_name)
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = self.threads
-        options.inter_op_num_threads = 1
-        model = folder / "onnx/model_quantized.onnx"
-        if not model.is_file():
-            raise FileNotFoundError(f"Expected a local, uncompressed ONNX model: {model}")
-        config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
-        crf_path = folder / "crf.json"
-        crf = json.loads(crf_path.read_text(encoding="utf-8")) if crf_path.is_file() else None
-        if folder_name == "rapido-ner" and crf is None:
-            raise FileNotFoundError(f"Expected trained Rapido CRF scores: {crf_path}")
+    def _load(self, key: _Model | str) -> _Runtime:
+        raise NotImplementedError
+
+    def _key(self, language: Language) -> _Model | str:
+        raise NotImplementedError
+
+    def _tokenizer(self, folder: Path) -> Any:
+        from tokenizers import Tokenizer
+
         tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
         tokenizer.no_padding()
         tokenizer.enable_truncation(max_length=self.window_tokens, stride=self.stride)
-        session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
-        return np, session, tokenizer, config, crf
-
-    def _model_folder(self, name: str) -> Path:
-        if self.root is not None:
-            return self.root / name
-        return _prepare_model(name, self.cache_dir, local_files_only=self.local_files_only)
-
-    def prepare_model(self, language: str) -> Path:
-        """Fetch/cache a model ahead of inference, or return its local folder."""
-        return self._model_folder(MODEL_FOLDERS[resolve_language("", language)])
+        return tokenizer
 
     def close(self) -> None:
         """Release the cached model session; the backend can be used again."""
@@ -141,32 +122,22 @@ class OnnxNER:
         if not text.strip():
             return ()
         with self._lock:
-            name = MODEL_FOLDERS[language]
-            np, session, tokenizer, config, crf = self._session(name)
-            encoding = tokenizer.encode(text)
+            runtime = self._session(self._key(language))
+            np = runtime.np
+            encoding = runtime.tokenizer.encode(text)
             windows = [encoding, *encoding.overflowing]
-            inputs = session.get_inputs()
-            # Some exports fix batch dimension to one. Others support padded batches.
-            batch_size = 1 if any(isinstance(inp.shape[0], int) for inp in inputs) else self.batch_size
-            pad = config.get("pad_token_id", 1 if name == "rapido-ner" else 0)
-            labels = config["id2label"]
-            primary_output = next((out.name for out in session.get_outputs() if out.name in {"logits", "emissions"}),
-                                  session.get_outputs()[0].name)
             tokens: dict[tuple[int, int], tuple[int, str, float]] = {}
-            for i in range(0, len(windows), batch_size):
-                group = windows[i:i + batch_size]
+            for i in range(0, len(windows), runtime.batch_size):
+                group = windows[i:i + runtime.batch_size]
                 width = max(len(row.ids) for row in group)
                 def values(row: Any, key: str) -> list[int]:
-                    vector, fill = {"input_ids": (row.ids, pad), "attention_mask": (row.attention_mask, 0),
+                    vector, fill = {"input_ids": (row.ids, runtime.pad), "attention_mask": (row.attention_mask, 0),
                                     "token_type_ids": (row.type_ids, 0)}[key]
                     return vector + [fill] * (width - len(vector))
-                feed = {inp.name: np.asarray([values(row, inp.name) for row in group],
-                                            dtype=np.int32 if inp.type == "tensor(int32)" else np.int64)
-                        for inp in inputs}
-                output = session.run([primary_output], feed)[0]
+                output = runtime.infer({key: [values(row, key) for row in group] for key in runtime.inputs})
                 for row, logits in zip(group, output, strict=True):
                     logits = logits[:len(row.ids)]
-                    indices = _decode_crf(logits, crf, np) if crf is not None else logits.argmax(axis=1)
+                    indices = _decode_crf(logits, runtime.crf, np) if runtime.crf is not None else logits.argmax(axis=1)
                     exps = np.exp(logits - logits.max(axis=1, keepdims=True))
                     probs = exps[np.arange(len(indices)), indices] / exps.sum(axis=1)
                     # Across overlapping windows prefer the prediction farthest
@@ -176,9 +147,103 @@ class OnnxNER:
                             continue
                         priority = min(j, len(row.ids) - j - 1)
                         if (a, b) not in tokens or priority > tokens[a, b][0]:
-                            tokens[a, b] = (priority, labels[str(int(index))], float(probability))
+                            tokens[a, b] = (priority, runtime.labels[int(index)], float(probability))
             offsets = sorted(tokens)
             return tuple(_entities(offsets, [tokens[o][1] for o in offsets], [tokens[o][2] for o in offsets]))
+
+
+class TransformerNER(_WindowedNER):
+    """Download a pinned original checkpoint and run full-precision PyTorch locally."""
+
+    def __init__(self, *, cache_dir: str | Path | None = None, local_files_only: bool = False,
+                 batch_size: int = 4, window_tokens: int = 512, stride: int = 64) -> None:
+        super().__init__(batch_size=batch_size, window_tokens=window_tokens, stride=stride)
+        self.cache_dir = Path(cache_dir).expanduser().resolve() if cache_dir is not None else None
+        self.local_files_only = local_files_only
+
+    def _key(self, language: Language) -> _Model:
+        return MODELS[language]
+
+    def prepare_model(self, language: str) -> Path:
+        """Fetch and verify only the selected model, without loading it into memory."""
+        return _prepare_model(self._key(resolve_language("", language)), self.cache_dir,
+                              local_files_only=self.local_files_only)
+
+    def _load(self, key: _Model | str) -> _Runtime:
+        assert isinstance(key, _Model)
+        try:
+            import numpy as np
+            import torch
+            from transformers import AutoModelForTokenClassification
+        except ImportError as exc:
+            raise ImportError("Install TEAVE[ner] to use the default FP32 models.") from exc
+        folder = _prepare_model(key, self.cache_dir, local_files_only=self.local_files_only)
+        model, loading = AutoModelForTokenClassification.from_pretrained(
+            folder, local_files_only=True, trust_remote_code=False,
+            weights_only=True, use_safetensors=key.weights.filename.endswith(".safetensors"),
+            dtype=torch.float32, output_loading_info=True,
+        )
+        # Fail rather than proceeding with a randomly initialized classifier.
+        if loading["missing_keys"] or loading["mismatched_keys"]:
+            raise RuntimeError(f"Incomplete full-precision model weights for {key.repo}")
+        model.eval()
+
+        def infer(feed: dict[str, list[list[int]]]) -> Any:
+            with torch.inference_mode():
+                tensors = {name: torch.tensor(rows, dtype=torch.long, device="cpu") for name, rows in feed.items()}
+                return model(**tensors).logits.detach().cpu().numpy()
+
+        inputs = ("input_ids", "attention_mask", "token_type_ids") if model.config.model_type == "bert" else ("input_ids", "attention_mask")
+        return _Runtime(np, self._tokenizer(folder), model.config.id2label,
+                        model.config.pad_token_id or 0, self.batch_size, inputs, infer)
+
+
+class OnnxNER(_WindowedNER):
+    """Run caller-provided, full-precision local ONNX models without downloads."""
+
+    def __init__(self, model_root: str | Path, *, threads: int | None = None, batch_size: int = 4,
+                 window_tokens: int = 512, stride: int = 64) -> None:
+        super().__init__(batch_size=batch_size, window_tokens=window_tokens, stride=stride)
+        self.root = Path(model_root).expanduser().resolve()
+        self.threads = default_workers() if threads is None else threads
+        if not 1 <= self.threads <= 32:
+            raise ValueError("Invalid thread setting")
+
+    def _key(self, language: Language) -> str:
+        return _ONNX_FOLDERS[language]
+
+    def _load(self, key: _Model | str) -> _Runtime:
+        assert isinstance(key, str)
+        try:
+            import numpy as np
+            import onnxruntime as ort
+        except ImportError as exc:
+            raise ImportError("Install TEAVE[onnx] to use the local ONNX backend.") from exc
+        folder = self.root / key
+        model = folder / "onnx/model.onnx"
+        if not model.is_file():
+            raise FileNotFoundError(f"Expected a local full-precision ONNX model: {model}")
+        config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+        crf_path = folder / "crf.json"
+        crf = json.loads(crf_path.read_text(encoding="utf-8")) if crf_path.is_file() else None
+        if key == "rapido-ner" and crf is None:
+            raise FileNotFoundError(f"Expected trained Rapido CRF scores: {crf_path}")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads, options.inter_op_num_threads = self.threads, 1
+        session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
+        inputs = session.get_inputs()
+        names = tuple(inp.name for inp in inputs)
+        batch_size = 1 if any(isinstance(inp.shape[0], int) for inp in inputs) else self.batch_size
+        outputs = session.get_outputs()
+        output = next((out.name for out in outputs if out.name in {"logits", "emissions"}), outputs[0].name)
+
+        def infer(feed: dict[str, list[list[int]]]) -> Any:
+            arrays = {inp.name: np.asarray(feed[inp.name], dtype=np.int32 if inp.type == "tensor(int32)" else np.int64)
+                      for inp in inputs}
+            return session.run([output], arrays)[0]
+
+        return _Runtime(np, self._tokenizer(folder), {int(k): v for k, v in config["id2label"].items()},
+                        config.get("pad_token_id", 1 if key == "rapido-ner" else 0), batch_size, names, infer, crf)
 
 
 def checked_entities(text: str, language: Language, backend: NERBackend) -> tuple[EntitySpan, ...]:

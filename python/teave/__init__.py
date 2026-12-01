@@ -8,13 +8,13 @@ from typing import Iterable, Literal
 from ._dates.dates import extract_dates as _extract_dates
 from ._dates.schemas import DateSpan
 from ._language import Language, LanguageError, detect_language, resolve_language
-from ._ner import EntitySpan, NERBackend, OnnxNER, checked_entities
+from ._ner import EntitySpan, NERBackend, OnnxNER, TransformerNER, checked_entities
 from ._pii import PIISpan, _pii_many, default_workers, recognize_pii, redact
 
 __version__ = version("TEAVE")
 __all__ = [
     "Analysis", "Analyzer", "DateSpan", "EntitySpan", "Language", "LanguageError",
-    "NERBackend", "OnnxNER", "PIISpan", "detect_language", "recognize_datetimes",
+    "NERBackend", "OnnxNER", "TransformerNER", "PIISpan", "detect_language", "recognize_datetimes",
     "recognize_entities", "recognize_pii", "redact",
 ]
 
@@ -35,12 +35,12 @@ def recognize_datetimes(text: str, language: str | None = None) -> tuple[DateSpa
 
 
 @lru_cache(maxsize=1)
-def _default_ner() -> OnnxNER:
-    return OnnxNER()
+def _default_ner() -> TransformerNER:
+    return TransformerNER()
 
 
 def recognize_entities(text: str, language: str | None = None, *, backend: NERBackend | None = None) -> tuple[EntitySpan, ...]:
-    """Recognize names, fetching a cached local ONNX model if needed."""
+    """Recognize names, fetching a full-precision checkpoint if needed."""
     return checked_entities(text, resolve_language(text, language), backend if backend is not None else _default_ner())
 
 

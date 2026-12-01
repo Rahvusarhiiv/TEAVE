@@ -24,7 +24,8 @@ classifiers = [
 dependencies = ["langdetect>=1.0.9,<2", "phonenumbers>=9,<10"]
 
 [project.optional-dependencies]
-ner = ["onnxruntime>=1.20,<2", "tokenizers>=0.21,<1", "numpy>=1.26,<3", "huggingface-hub>=0.34,<2", "filelock>=3.16,<4"]
+ner = ["torch>=2.6,<3", "transformers>=5.0,<6", "numpy>=1.26,<3", "huggingface-hub>=1,<2"]
+onnx = ["onnxruntime>=1.20,<2", "tokenizers>=0.21,<1", "numpy>=1.26,<3"]
 test = ["pytest>=8,<10"]
 
 [project.urls]

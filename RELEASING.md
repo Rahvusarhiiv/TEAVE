@@ -38,13 +38,14 @@ The publishing job alone receives OIDC rights and does not check out or execute
 repository code. Artifacts are produced and tested by separate read-only jobs.
 Wheels target standard CPython (stable ABI starting at 3.10): Linux x86-64/ARM64
 (glibc 2.28+), macOS Intel/Apple Silicon, and Windows x64. Other compatible
-platforms can build the source archive with Rust; the optional ONNX extra
-depends on runtime wheel availability. The browser is not a wheel target.
+platforms can build the source archive with Rust. The optional PyTorch and
+ONNX backends depend on their runtime wheel availability. The browser is not
+a wheel target.
 
 Local checks with Rust and CPython installed:
 
 ```bash
-python -m pip install '.[test,ner]' onnx maturin twine
+python -m pip install '.[test,ner,onnx]' onnx maturin twine
 python -m pytest
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings

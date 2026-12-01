@@ -45,41 +45,50 @@ print(recognize_entities(text, "et"))
 print(Analyzer().analyze(text, "et", tasks=("ner", "datetime", "pii")))
 ```
 
-TEAVE downloads the selected model on the first NER call and runs it locally
-with CPU ONNX Runtime. Bare `Analyzer().analyze(...)` still selects only dates
-and PII; requesting NER is what enables the download. Models come from a
-[pinned public TeXplorer revision](https://huggingface.co/spaces/Rahvusarhiiv/ArchXAI_TeXplorer_Demo/tree/fd71a20533781614c8cf74377ebf4e08e481c3a4/models):
+TEAVE downloads the selected original checkpoint on the first NER call and
+runs it locally in **FP32** with PyTorch on CPU. There is no quantised fallback.
+Bare `Analyzer().analyze(...)` still selects only dates and PII. TEAVE uses
+revision-pinned checkpoints from the original publishers, not the browser
+demo's quantised artifacts:
 
 | Languages | First download (approx.) | Model |
 | --- | --- | --- |
-| Estonian, Latvian (shared cache) | 396 MB | [51la5/roberta-large-NER](https://huggingface.co/51la5/roberta-large-NER) |
-| Finnish | 82 MB | [Kansallisarkisto/finbert-ner](https://huggingface.co/Kansallisarkisto/finbert-ner) |
-| Russian | 179 MB | [pierre-tassel/rapido-ner-entity](https://huggingface.co/pierre-tassel/rapido-ner-entity) |
+| Estonian, Latvian (shared checkpoint) | 2.25 GB | [51la5/roberta-large-NER](https://huggingface.co/51la5/roberta-large-NER) |
+| Finnish | 497 MB | [Kansallisarkisto/finbert-ner](https://huggingface.co/Kansallisarkisto/finbert-ner) |
+| Russian | 713 MB | [bond005/rubert-multiconer](https://huggingface.co/bond005/rubert-multiconer) |
 
-Downloaded artifacts are unpacked, checked against pinned SHA-256 digests and
-cached. A complete unpacked cache can be used without network access. Requests
-retrieve public files without sending document text or a Hugging Face token.
-No remote model code is executed. Weights are not included in the wheel;
-upstream model and training-data terms still apply.
+The Russian default is RuBERT MultiCoNER, rather than Rapido's custom model
+architecture. Its corporation and group labels map to `ORGANIZATION`. This is a
+different model, not an accuracy-equivalent conversion; Rapido remains an
+option with a trusted local FP32 ONNX export.
+
+The Hub cache holds one copy of each artifact. TEAVE verifies the checkpoint
+against its pinned SHA-256 digest and checks metadata against its pinned Git
+blob IDs. Requests retrieve public files without sending document text or a
+Hugging Face token. TEAVE does not fetch or execute remote model code, and
+loads legacy checkpoint files in PyTorch's weights-only mode. Weights are
+not included in the wheel; upstream model and training-data terms still apply.
 
 ```python
-from teave import OnnxNER, recognize_entities
+from teave import TransformerNER, recognize_entities
 
-OnnxNER().prepare_model("fi")  # Optional: prefetch on a connected build machine.
-ner = OnnxNER(local_files_only=True, threads=4)
+TransformerNER().prepare_model("fi")  # Optional: prefetch in the Hub cache.
+ner = TransformerNER(local_files_only=True)
 print(recognize_entities("Ilse Hammar syntyi Helsingissä.", "fi", backend=ner))
 ```
 
-Compressed files occupy the standard Hugging Face Hub cache. Decoded files are
-stored in `$HF_HOME/teave` by default; pass `cache_dir=` to choose another
-location. Budget roughly 207 MB/489 MB/966 MB combined disk space for Finnish,
-Russian, or Estonian/Latvian, respectively, before transient download overhead.
+Pass `cache_dir=` to override the Hugging Face Hub cache location. Allow extra
+space for transient downloads and enough RAM for the FP32 model plus runtime
+buffers. For CPU-only deployments, install PyTorch from its CPU wheel index
+before installing `TEAVE[ner]` if available for your platform.
 
-For managed/offline deployments, `OnnxNER(model_root=...)` skips the Hub
-entirely. Point it to an uncompressed TeXplorer model-export directory with
+For managed/offline deployments, install `TEAVE[onnx]` and use
+`OnnxNER(model_root=...)` to skip the Hub entirely. Point it to a trusted
+uncompressed **FP32** TeXplorer model-export directory with
 subfolders `xlm-roberta-ner`, `finbert-ner`, or `rapido-ner`. Each needs
-`tokenizer.json`, `config.json` and `onnx/model_quantized.onnx`; Rapido also
-needs `crf.json`. Applications can instead supply their own `NERBackend`.
+`tokenizer.json`, `config.json` and `onnx/model.onnx` plus any external tensor
+files; Rapido also needs `crf.json`. Applications can instead supply their own
+`NERBackend`.
 NER returns people, organisations and places; it does not link identities.
 
 ### Dates, privacy and performance
@@ -95,11 +104,12 @@ NER returns people, organisations and places; it does not link identities.
   Names are a separate NER task. The masking helper preserves punctuation and
   offsets; it is **not a guarantee of effective anonymisation**. Review omissions
   and protect all exports.
-- **Parallelism:** Rust runs independent documents on a bounded reusable Rayon
-  pool while releasing Python's GIL. ONNX uses configurable native threads and
-  batches sliding token windows when the model allows it. Language detection,
-  phone matching, and the historical Python date grammar are not Rayon tasks.
-  Use bounded batches and reuse `OnnxNER`; sessions can be large.
+- **Parallelism:** Rust scans independent documents on a bounded reusable
+  Rayon pool while releasing Python's GIL. The inference backends batch
+  sliding windows when the model allows it and run tensor operations in their
+  native runtimes. Language detection, phone matching, and the historical
+  Python date grammar are not Rayon tasks. Reuse the model backend across
+  bounded batches; loaded models can be large.
 
 On one local ARM64 machine, a synthetic 1,200-document batch (3.38 million
 characters) took a median 232 ms on one Rust worker and 78 ms on four, across
@@ -115,6 +125,14 @@ scanner and for the PyO3/Rayon/Cargo toolchain. Portability comes from building
 and testing the native wheels on the target platforms, not from the source
 language. The CPython stable ABI reduces the wheel count across Python versions
 but does not make one wheel work across different operating systems or CPUs.
+
+The repository is Python-heavy mainly because the historical date grammar
+contains thousands of lines of language rules and was carried over intact to
+preserve its tested behaviour. Python also handles the public API, language
+detection, phone matching and inference orchestration. The heavy NER tensor
+operations are already native PyTorch or ONNX Runtime code, not Python loops.
+A future port should follow profiling of representative documents rather than
+targeting a source-language percentage.
 
 ### Integration
 

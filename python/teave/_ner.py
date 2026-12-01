@@ -6,10 +6,10 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol, Sequence
 
-from ._language import Language
+from ._language import Language, resolve_language
+from ._models import MODEL_FOLDERS, prepare_model as _prepare_model
 from ._pii import default_workers
 
-MODEL_FOLDERS = {"et": "xlm-roberta-ner", "fi": "finbert-ner", "lv": "xlm-roberta-ner", "ru": "rapido-ner"}
 _LABELS = {"PER": "PERSON", "PERSON": "PERSON", "ORG": "ORGANIZATION", "ORGANIZATION": "ORGANIZATION",
            "LOC": "LOCATION", "LOCATION": "LOCATION", "GPE": "LOCATION"}
 
@@ -80,13 +80,16 @@ def _decode_crf(logits: Any, crf: dict, np: Any) -> Any:
 class OnnxNER:
     """Reuse a local ONNX Runtime CPU session across documents.
 
-    Models must come from a trusted source. No network or remote model code is
-    used. One session is cached per instance to bound memory when languages change.
+    By default the first call fetches a pinned export from Hugging Face. Text
+    and inference stay local. One session is cached per instance.
     """
 
-    def __init__(self, model_root: str | Path, *, threads: int | None = None, batch_size: int = 4,
+    def __init__(self, model_root: str | Path | None = None, *, cache_dir: str | Path | None = None,
+                 local_files_only: bool = False, threads: int | None = None, batch_size: int = 4,
                  window_tokens: int = 512, stride: int = 64) -> None:
-        self.root = Path(model_root).resolve()
+        self.root = Path(model_root).resolve() if model_root is not None else None
+        self.cache_dir = Path(cache_dir).expanduser().resolve() if cache_dir is not None else None
+        self.local_files_only = local_files_only
         self.threads = default_workers() if threads is None else threads
         if (not 1 <= self.threads <= 32 or not 1 <= batch_size <= 32
                 or not 8 <= window_tokens <= 512 or not 0 <= stride < window_tokens - 2):
@@ -96,13 +99,13 @@ class OnnxNER:
         self._session = lru_cache(maxsize=1)(self._load)
 
     def _load(self, folder_name: str) -> tuple:
-        folder = self.root / folder_name
         try:
             import numpy as np
             import onnxruntime as ort
             from tokenizers import Tokenizer
         except ImportError as exc:
             raise ImportError("Install TEAVE[ner] to use the ONNX backend.") from exc
+        folder = self._model_folder(folder_name)
         options = ort.SessionOptions()
         options.intra_op_num_threads = self.threads
         options.inter_op_num_threads = 1
@@ -119,6 +122,15 @@ class OnnxNER:
         tokenizer.enable_truncation(max_length=self.window_tokens, stride=self.stride)
         session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
         return np, session, tokenizer, config, crf
+
+    def _model_folder(self, name: str) -> Path:
+        if self.root is not None:
+            return self.root / name
+        return _prepare_model(name, self.cache_dir, local_files_only=self.local_files_only)
+
+    def prepare_model(self, language: str) -> Path:
+        """Fetch/cache a model ahead of inference, or return its local folder."""
+        return self._model_folder(MODEL_FOLDERS[resolve_language("", language)])
 
     def close(self) -> None:
         """Release the cached model session; the backend can be used again."""

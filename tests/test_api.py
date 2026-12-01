@@ -80,7 +80,7 @@ def test_ordered_parallel_batches_match_serial_and_reuse():
         analyzer.analyze_many("a string", "et")
 
 
-def test_backend_protocol_and_explicit_task_choice():
+def test_backend_protocol_and_explicit_task_choice(monkeypatch):
     class LocalBackend:
         def recognize(self, text, language):
             assert language == "et"
@@ -93,5 +93,7 @@ def test_backend_protocol_and_explicit_task_choice():
     result = Analyzer(ner=backend).analyze(text, "et")
     assert result.entities and result.pii
     assert not Analyzer(ner=backend).analyze(text, "et", tasks=("pii",)).entities
-    with pytest.raises(ValueError, match="requires a backend"):
-        Analyzer().analyze(text, "et", tasks=("ner",))
+    monkeypatch.setattr("teave._default_ner", lambda: backend)
+    assert recognize_entities(text, "et") == (entity,)
+    assert Analyzer().analyze(text, "et", tasks=("ner",)).entities == (entity,)
+    assert not Analyzer().analyze(text, "et").entities  # No model needed by default.

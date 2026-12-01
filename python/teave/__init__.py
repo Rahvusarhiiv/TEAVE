@@ -1,6 +1,7 @@
 """TEAVE — Tools for Extraction, Analysis, Validation and Enrichment."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 from importlib.metadata import version
 from typing import Iterable, Literal
 
@@ -33,13 +34,18 @@ def recognize_datetimes(text: str, language: str | None = None) -> tuple[DateSpa
     return tuple(_extract_dates(text, resolve_language(text, language)))
 
 
-def recognize_entities(text: str, language: str | None = None, *, backend: NERBackend) -> tuple[EntitySpan, ...]:
-    """Recognize PERSON, ORGANIZATION and LOCATION using a caller-owned backend."""
-    return checked_entities(text, resolve_language(text, language), backend)
+@lru_cache(maxsize=1)
+def _default_ner() -> OnnxNER:
+    return OnnxNER()
+
+
+def recognize_entities(text: str, language: str | None = None, *, backend: NERBackend | None = None) -> tuple[EntitySpan, ...]:
+    """Recognize names, fetching a cached local ONNX model if needed."""
+    return checked_entities(text, resolve_language(text, language), backend if backend is not None else _default_ner())
 
 
 class Analyzer:
-    """Compose independent tasks. Only use NER when a backend is supplied."""
+    """Compose tasks; request NER explicitly or supply a backend."""
 
     def __init__(self, *, ner: NERBackend | None = None, workers: int | None = None) -> None:
         self.ner = ner
@@ -52,8 +58,6 @@ class Analyzer:
                              ("datetime", "pii", "ner") if self.ner is not None else ("datetime", "pii"))
         if selected - {"datetime", "pii", "ner"}:
             raise ValueError("Choose datetime, pii or ner")
-        if "ner" in selected and self.ner is None:
-            raise ValueError("NER requires a backend, for example OnnxNER(model_root)")
         return selected
 
     def analyze(self, text: str, language: str | None = None, *, tasks: Iterable[Task] | None = None) -> Analysis:
@@ -79,5 +83,5 @@ class Analyzer:
     def _combine(self, text: str, lang: Language, tasks: frozenset[Task],
                  pii: tuple[PIISpan, ...]) -> Analysis:
         dates = tuple(_extract_dates(text, lang)) if "datetime" in tasks else ()
-        entities = checked_entities(text, lang, self.ner) if "ner" in tasks and self.ner is not None else ()
+        entities = recognize_entities(text, lang, backend=self.ner) if "ner" in tasks else ()
         return Analysis(lang, dates, pii, entities)

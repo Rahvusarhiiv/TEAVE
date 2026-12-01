@@ -79,7 +79,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install 'teave[ner]' onnx
-          python -m pytest -q tests/test_onnx.py
+          python -m pytest -q tests/test_onnx.py tests/test_model_download.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.target }}

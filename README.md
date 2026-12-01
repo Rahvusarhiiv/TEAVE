@@ -38,50 +38,56 @@ python -m pip install 'TEAVE[ner]'
 ```
 
 ```python
-from teave import Analyzer, OnnxNER, recognize_entities
+from teave import Analyzer, recognize_entities
 
-ner = OnnxNER("/path/to/local/models", threads=4)
 text = "Mari Saar külastas Tallinna."
-print(recognize_entities(text, "et", backend=ner))
-print(Analyzer(ner=ner).analyze(text, "et"))
+print(recognize_entities(text, "et"))
+print(Analyzer().analyze(text, "et", tasks=("ner", "datetime", "pii")))
 ```
 
-The supplied adapter uses CPU ONNX Runtime. Point it at the **uncompressed**
-TeXplorer model-export directory, not the static site's compressed transport:
+TEAVE downloads the selected model on the first NER call and runs it locally
+with CPU ONNX Runtime. Bare `Analyzer().analyze(...)` still selects only dates
+and PII; requesting NER is what enables the download. Models come from a
+[pinned public TeXplorer revision](https://huggingface.co/spaces/Rahvusarhiiv/ArchXAI_TeXplorer_Demo/tree/fd71a20533781614c8cf74377ebf4e08e481c3a4/models):
 
-| Languages | Folder | Model |
+| Languages | First download (approx.) | Model |
 | --- | --- | --- |
-| Estonian, Latvian | `xlm-roberta-ner` | [51la5/roberta-large-NER](https://huggingface.co/51la5/roberta-large-NER) |
-| Finnish | `finbert-ner` | [Kansallisarkisto/finbert-ner](https://huggingface.co/Kansallisarkisto/finbert-ner) |
-| Russian | `rapido-ner` | [pierre-tassel/rapido-ner-entity](https://huggingface.co/pierre-tassel/rapido-ner-entity) |
+| Estonian, Latvian (shared cache) | 396 MB | [51la5/roberta-large-NER](https://huggingface.co/51la5/roberta-large-NER) |
+| Finnish | 82 MB | [Kansallisarkisto/finbert-ner](https://huggingface.co/Kansallisarkisto/finbert-ner) |
+| Russian | 179 MB | [pierre-tassel/rapido-ner-entity](https://huggingface.co/pierre-tassel/rapido-ner-entity) |
 
-Each folder needs `tokenizer.json`, `config.json` and `onnx/model_quantized.onnx`.
-Rapido also needs its exported `crf.json`. A developer with the TeXplorer build
-workspace can use its `static_prototype/public/models` directly. Weights are not
-included in the package, and TEAVE never downloads or executes remote model code.
-Use trusted exports and check upstream model and training-data terms separately.
+Downloaded artifacts are unpacked, checked against pinned SHA-256 digests and
+cached. A complete unpacked cache can be used without network access. Requests
+retrieve public files without sending document text or a Hugging Face token.
+No remote model code is executed. Weights are not included in the wheel;
+upstream model and training-data terms still apply.
 
-To opt in to a download, the [pinned public demo revision](https://huggingface.co/spaces/Rahvusarhiiv/ArchXAI_TeXplorer_Demo/tree/fd71a20533781614c8cf74377ebf4e08e481c3a4/models)
-has the matching compressed artifacts. For example, for Finnish (using the
-`hf` CLI and `gzip`):
+```python
+from teave import OnnxNER, recognize_entities
 
-```bash
-hf download Rahvusarhiiv/ArchXAI_TeXplorer_Demo --repo-type space \
-  --revision fd71a20533781614c8cf74377ebf4e08e481c3a4 \
-  --include 'models/finbert-ner/*' 'models/finbert-ner/onnx/*' --local-dir teave-assets
-gzip -dk teave-assets/models/finbert-ner/tokenizer.json.gz \
-  teave-assets/models/finbert-ner/onnx/model_quantized.onnx.gz
-# Use OnnxNER("teave-assets/models") and language="fi".
+OnnxNER().prepare_model("fi")  # Optional: prefetch on a connected build machine.
+ner = OnnxNER(local_files_only=True, threads=4)
+print(recognize_entities("Ilse Hammar syntyi Helsingissä.", "fi", backend=ner))
 ```
 
-Applications can also supply their own `NERBackend` to avoid depending on a
-specific model or artifact layout. NER returns people, organisations, and places
-only; it does not perform identity linking or public lookups.
+Compressed files occupy the standard Hugging Face Hub cache. Decoded files are
+stored in `$HF_HOME/teave` by default; pass `cache_dir=` to choose another
+location. Budget roughly 207 MB/489 MB/966 MB combined disk space for Finnish,
+Russian, or Estonian/Latvian, respectively, before transient download overhead.
+
+For managed/offline deployments, `OnnxNER(model_root=...)` skips the Hub
+entirely. Point it to an uncompressed TeXplorer model-export directory with
+subfolders `xlm-roberta-ner`, `finbert-ner`, or `rapido-ner`. Each needs
+`tokenizer.json`, `config.json` and `onnx/model_quantized.onnx`; Rapido also
+needs `crf.json`. Applications can instead supply their own `NERBackend`.
+NER returns people, organisations and places; it does not link identities.
 
 ### Dates, privacy and performance
 
 - **Datetime:** source-aware calendar rules from TeXplorer, including supported
   historical spellings, partial dates, ranges, and clocks attached to a date.
+  The four languages share numeric year rules, wrap boundaries and explicit
+  year-list/range handling; year words and conjunctions are language-specific.
   Not a general time-zone or standalone time parser.
 - **PII:** email, explicit HTTP(S)/WWW URLs, IP candidates, phone numbers,
   checksummed Estonian and Finnish personal IDs, selected IBAN countries and
@@ -99,6 +105,16 @@ On one local ARM64 machine, a synthetic 1,200-document batch (3.38 million
 characters) took a median 232 ms on one Rust worker and 78 ms on four, across
 five warmed runs. Outputs matched exactly. This measures the native scanner
 and Python result conversion, not phone matching, date parsing or inference.
+
+### Why Rust for the native scanner?
+
+Rust is not inherently faster than C or C++. The relevant comparison would use
+the same rules, data, thread budget and Python boundary; we have not benchmarked
+a C or C++ implementation. We chose Rust for memory-safety guarantees in the
+scanner and for the PyO3/Rayon/Cargo toolchain. Portability comes from building
+and testing the native wheels on the target platforms, not from the source
+language. The CPython stable ABI reduces the wheel count across Python versions
+but does not make one wheel work across different operating systems or CPUs.
 
 ### Integration
 

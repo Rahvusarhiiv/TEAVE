@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
+
 from .schemas import DateSpan
+from .span_index import SpanIndex
 
 TWO_DIGIT_YEAR_PIVOT = 30
 
@@ -11,22 +14,55 @@ ESTONIAN_YEAR_WORD = r"(?:aasta(?:tesse|isse|test|telt|teta|teks|teni|tena|tega|
 YEAR_NUMBER = r"(?:1\d{3}|20\d{2}|21\d{2})"
 # Permit one physical wrap, never skip a blank paragraph or arbitrary words.
 YEAR_GAP = r"[ \t]*(?:\r?\n[ \t]*)?"
-YEAR_SEPARATOR = r"[ \t]*\.?[ \t]*(?:\r?\n[ \t]*)?"
+YEAR_SEPARATOR = r"[ \t]*\.?" + YEAR_GAP
+YEAR_WORD = {
+    "et": rf"(?:{ESTONIAN_YEAR_WORD}|a\.?)",
+    "fi": r"(?:vuos(?:i|ina|ien|ilta)|vuod(?:en|et|esta|eksi|elta|elle)|vuonna|vuotta|vuoteen)",
+    "lv": r"(?:gad(?:ā|a|s|u|i|os|am|iem|us)|g\.)",
+    "ru": r"(?:год(?:ами|ов|ам|ах|ом|а|у|е|ы)?|гг?\.?)",
+}
+_PREFIX_WORD = {
+    "et": rf"(?!aastas(?!\w)){ESTONIAN_YEAR_WORD}",
+    "fi": YEAR_WORD["fi"],
+    "lv": r"gad(?:ā|a|s|u|i|os|am|iem|us)",
+    "ru": r"год(?:ами|ов|ам|ах|ом|а|у|е|ы)?",
+}
+_CONJUNCTIONS = {
+    "et": ("ja", "või"),
+    "fi": ("ja", "tai|vai"),
+    "lv": ("un", "vai"),
+    "ru": ("и", "или|либо"),
+}
 
 
-def estonian_labelled_years(text: str) -> list[DateSpan]:
-    """Explicit year labels license singles, lists and ranges, not bare IDs."""
-    results = []
-    # "aastas 1200 inimest" is an annual rate, not a year label. The
-    # productive case inventory remains available after an explicit year.
-    word = rf"(?<!\w)(?!aastas(?!\w)){ESTONIAN_YEAR_WORD}(?!\w)"
-    for match in re.finditer(rf"{word}{YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)\.?", text, re.I):
-        results.append(DateSpan(match[0], match['year'], 'year', match.start(), match.end(), 'labelled-year'))
+@lru_cache(maxsize=4)
+def _year_patterns(language: str) -> tuple[re.Pattern, ...]:
+    # "aastas 1200 inimest" is an annual rate, not a leading year label.
+    word = rf"(?<!\w){_PREFIX_WORD[language]}(?!\w)"
+    suffix_word = YEAR_WORD[language]
+    join, alternative = _CONJUNCTIONS[language]
     prefix = rf"(?P<prefix>{word}{YEAR_GAP})?"
-    suffix = rf"(?P<suffix>{YEAR_SEPARATOR}{ESTONIAN_YEAR_WORD}(?!\w))?"
-    duration = re.compile(
+    suffix = rf"(?P<suffix>{YEAR_SEPARATOR}{suffix_word}(?!\w))?"
+    # Legacy Estonian ordinals, e.g. 1882mal aastal, are not generic suffixes.
+    ordinal = rf"(?:mal{YEAR_GAP})?" if language == "et" else ""
+    patterns = (
+        rf"{word}{YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)\.?",
+        rf"(?<!\w)(?P<year>{YEAR_NUMBER})(?!\d){YEAR_SEPARATOR}{ordinal}{suffix_word}(?!\w)",
         rf"(?<!\w){prefix}(?P<first>{YEAR_NUMBER})\.?{YEAR_GAP}"
-        rf"(?P<separator>[–—-]|/){YEAR_GAP}(?P<last>{YEAR_NUMBER}|\d{{2}})(?!\w){suffix}", re.I)
+        rf"(?P<separator>[–—-]|/){YEAR_GAP}(?P<last>{YEAR_NUMBER}|\d{{2}})(?!\w){suffix}",
+        rf"(?<!\w){prefix}(?P<chain>{YEAR_NUMBER}(?:\.?{YEAR_GAP}(?:{join}|{alternative}|,){YEAR_GAP}"
+        rf"{YEAR_NUMBER}(?!\w)){{1,20}}){suffix}",
+        rf"\b(?:{alternative})\b",
+    )
+    return tuple(re.compile(pattern, re.I) for pattern in patterns)
+
+
+def labelled_years(text: str, language: str) -> list[DateSpan]:
+    """Apply one grammar to explicit year labels, ranges and enumerations."""
+    results = []
+    if language not in YEAR_WORD:
+        return results
+    before, after, duration, enumeration, alternative = _year_patterns(language)
     for match in duration.finditer(text):
         if not (match['prefix'] or match['suffix']): continue
         first, last = int(match['first']), int(match['last'])
@@ -40,18 +76,25 @@ def estonian_labelled_years(text: str) -> list[DateSpan]:
                                 'labelled-year-duration', range_end=str(last)))
     # A shared leading/trailing year label also licenses each member of a
     # bounded enumeration. Conjunctions are evidence, never duration markers.
-    enumeration = re.compile(
-        rf"(?<!\w){prefix}(?P<chain>{YEAR_NUMBER}(?:\.?{YEAR_GAP}(?:ja|või|,){YEAR_GAP}"
-        rf"{YEAR_NUMBER}(?!\w)){{1,20}}){suffix}", re.I)
+    lists = []
     for match in enumeration.finditer(text):
         if not (match['prefix'] or match['suffix']): continue
+        lists.append(match)
         years = list(re.finditer(YEAR_NUMBER, match['chain']))
+        # A leading label can coincide with a generic single-year candidate.
+        # The list preserves both separate dates, with alternative provenance.
+        note = "Alternative years; the source does not assert both." if alternative.search(match['chain']) else ""
         for index, year in enumerate(years):
             start, end = match.start('chain')+year.start(), match.start('chain')+year.end()
             if index == 0 and match['prefix']: start = match.start()
             if index == len(years)-1 and match['suffix']: end = match.end()
             results.append(DateSpan(text[start:end], year[0], 'year', start, end, 'labelled-year-list',
-                temporal_note="Alternative years joined by 'või'; the source does not assert both." if re.search(r'\bvõi\b',match['chain'],re.I) else ''))
+                temporal_note=note))
+    listed = SpanIndex(lists, start=lambda m: m.start(), end=lambda m: m.end())
+    for pattern, kind in ((before, "labelled-year"), (after, "year")):
+        for match in pattern.finditer(text):
+            if not listed.any_overlap(*match.span('year')):
+                results.append(DateSpan(match[0], match['year'], 'year', match.start(), match.end(), kind))
     return results
 
 

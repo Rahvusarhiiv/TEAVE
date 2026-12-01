@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date
 
-from .date_years import expand_year, ESTONIAN_YEAR_WORD, YEAR_NUMBER, YEAR_GAP, YEAR_SEPARATOR, estonian_labelled_years
+from .date_years import expand_year, ESTONIAN_YEAR_WORD, YEAR_NUMBER, YEAR_WORD, YEAR_GAP, YEAR_SEPARATOR, labelled_years
 from .historical_dates import extract_historical_dates
 from .schemas import DateSpan
 from .span_index import DisjointIntervals
@@ -71,13 +71,6 @@ MONTH_ROOTS: dict[str, list[tuple[int, str]]] = {
         (11, r"ноябр"),
         (12, r"декабр"),
     ],
-}
-
-YEAR_PATTERNS = {
-    "et": rf"(?<!\d)(?P<year>1\d{{3}}|20\d{{2}}|21\d{{2}}){YEAR_SEPARATOR}(?:mal{YEAR_GAP})?(?:{ESTONIAN_YEAR_WORD}|a\.?)(?![A-Za-zÀ-ž])",
-    "fi": r"(?<!\d)(?:vuonna[ \t]+)?(?P<year>1\d{3}|20\d{2}|21\d{2})(?!\d)[ \t]*\.?[ \t]*(?:vuonna|vuosi)?(?![A-Za-zÀ-ž])",
-    "lv": r"(?<!\d)(?P<year>1\d{3}|20\d{2}|21\d{2})[ \t]*\.?[ \t]*(?:gadā|gada|gads)(?![A-Za-zÀ-ž])",
-    "ru": r"(?<!\d)(?P<year>1\d{3}|20\d{2}|21\d{2})[ \t]*(?:году|года|год|г\.?)(?![А-Яа-яЁё])",
 }
 
 ROMAN_MONTHS = {
@@ -384,6 +377,7 @@ def _numeric_dates(text: str, language: str) -> list[DateSpan]:
 def _named_dates(text: str, language: str) -> list[DateSpan]:
     results: list[DateSpan] = []
     alphabet = CYRILLIC if language == "ru" else LATIN
+    year_word = YEAR_WORD[language]
     for month, root in MONTH_ROOTS.get(language, []):
         if language == "et" and month == 5:
             month_word = rf"mai(?:l|s|st|ni|ga|kuu[{alphabet}]*)?(?![{alphabet}])"
@@ -403,7 +397,7 @@ def _named_dates(text: str, language: str) -> list[DateSpan]:
             rf"(?:[ \t]+|(?<=\.)|(?=[{alphabet}])|[ \t]*\r?\n[ \t]*)"
             rf"{month_word}(?:[ \t]*\.)?"
             rf"(?:(?:[ \t]*,)?(?:[ \t]+|[ \t]*\r?\n[ \t]*)(?P<year>{year_value}))?"
-            rf"(?:[ \t]*\.?[ \t]*(?:aastal|vuonna|gadā|gada|a\.?|g\.?|году|года|г\.?)(?![{LATIN}{CYRILLIC}]))?",
+            rf"(?(year)(?:{YEAR_SEPARATOR}{year_word}(?!\w))?)",
             flags=re.IGNORECASE,
         )
         for match in pattern.finditer(text):
@@ -457,15 +451,13 @@ def _named_dates(text: str, language: str) -> list[DateSpan]:
             )
             if span:
                 results.append(span)
-        year_before = {
-            "et": (
-                r"(?<!\d)(?P<year>1\d{3}|20\d{2}|21\d{2})[ \t]*\.?[ \t]*"
-                r"(?:aasta(?:l)?|a[ \t]*\.)[ \t]+"
-            ),
-            "fi": r"(?<!\d)(?:vuonna[ \t]+)?(?P<year>1\d{3}|20\d{2}|21\d{2})[ \t]+",
-            "lv": r"(?<!\d)(?P<year>1\d{3}|20\d{2}|21\d{2})[ \t]*\.?[ \t]*gada[ \t]+",
-            "ru": r"(?<!\d)(?P<year>1\d{3}|20\d{2}|21\d{2})[ \t]*(?:года|году|г\.?)[ \t]+",
-        }[language]
+        # A complete Finnish day/month can license a leading bare year.
+        # Other year-first forms need an explicit year word at either edge.
+        lead = rf"(?P<lead>{year_word}(?!\w){YEAR_GAP})?"
+        tail = rf"(?(lead)(?:{YEAR_SEPARATOR}{year_word}(?!\w))?|{YEAR_SEPARATOR}{year_word}(?!\w))"
+        if language == "fi":
+            tail = rf"(?:{YEAR_SEPARATOR}{year_word}(?!\w))?"
+        year_before = rf"(?<!\w){lead}(?P<year>{YEAR_NUMBER})(?!\d){tail}(?=[ \t\r\n]){YEAR_GAP}"
         before_pattern = re.compile(
             rf"{year_before}(?P<day>0?[1-9]|[12]\d|3[01])[ \t]*\.?[ \t]+{month_word}",
             flags=re.IGNORECASE,
@@ -1440,9 +1432,6 @@ def _estonian_written_calendar_dates(text: str) -> list[DateSpan]:
 
 
 def _year_dates(text: str, language: str) -> list[DateSpan]:
-    pattern = YEAR_PATTERNS.get(language)
-    if not pattern:
-        return []
     results: list[DateSpan] = []
     if language == "fi":
         seasons = {
@@ -1477,20 +1466,7 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
                 # A full day/month/year span wins over this contained partial.
                 results.append(DateSpan(match[0], f"{match['year']}-{month:02}", "month", match.start(), match.end(),
                                         "qualified-month" if match["part"] else "named-month-year"))
-    for match in re.finditer(pattern, text, flags=re.IGNORECASE):
-        year = int(match["year"])
-        results.append(
-            DateSpan(
-                text=text[match.start() : match.end()],
-                normalized=f"{year:04d}",
-                precision="year",
-                start=match.start(),
-                end=match.end(),
-                pattern="year",
-            )
-        )
     if language == "et":
-        results.extend(estonian_labelled_years(text))
         for match in re.finditer(
             r"\b(?:sünd(?:inud|is)?\.?|kuni[ \t]+(?:oma[ \t]+)?surmani)[ \t]+(?P<year>1\d{3}|20\d{2}|21\d{2})(?!\w)",
             text, re.I,
@@ -1508,14 +1484,8 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
             low, high = (0, 4) if part.startswith("algu") else (6, 9) if part.startswith("lõpu") else (4, 6) if part.startswith("keske") else (0, 9)
             results.append(DateSpan(match[0], str(base+low), "year", match.start(), match.end(),
                                     "decade", range_end=str(base+high)))
-        for match in re.finditer(
-            r"(?<!\d)(?P<start>1\d{3}|20\d{2}|21\d{2})\.?[ \t]*[–—-][ \t]*"
-            r"(?P<end>1\d{3}|20\d{2}|21\d{2})\.?[ \t]+aastatel\b", text, re.I,
-        ):
-            if match["start"] <= match["end"]:
-                results.append(DateSpan(match[0], match["start"], "year", match.start(), match.end(),
-                                        "estonian-year-duration", range_end=match["end"]))
-    return results
+    # Equal-sized Estonian decade matches must retain their range endpoint.
+    return results + labelled_years(text, language)
 
 
 def _merge_dash_date_ranges(text: str, dates: list[DateSpan]) -> list[DateSpan]:

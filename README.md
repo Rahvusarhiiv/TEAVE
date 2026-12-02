@@ -140,6 +140,13 @@ operations are already native PyTorch or ONNX Runtime code, not Python loops.
 A future port should follow profiling of representative documents rather than
 targeting a source-language percentage.
 
+### Browser and Pyodide
+
+The universal wheel includes `teave.browser.BrowserAnalyzer` and TEAVE’s
+JavaScript FP32 ONNX engine. A frontend supplies the browser build of
+Transformers.js and a local Worker transport; it passes document text, not
+precomputed predictions. See [the browser integration guide](BROWSER.md).
+
 ### Integration
 
 Python servers can import TEAVE directly. Pyodide can use the universal wheel

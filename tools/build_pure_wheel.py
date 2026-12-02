@@ -27,7 +27,7 @@ def build(outdir: Path) -> None:
         "project": project,
         "tool": {"setuptools": {
             "packages": {"find": {"where": ["python"], "namespaces": False}},
-            "package-data": {"teave": ["py.typed", "_pii_patterns.tsv"]},
+            "package-data": {"teave": ["py.typed", "_pii_patterns.tsv", "_browser_*.mjs"]},
         }},
     }
 
@@ -38,7 +38,7 @@ def build(outdir: Path) -> None:
             ignore=lambda folder, names: [
                 name for name in names
                 if name == "__pycache__"
-                or not (Path(folder, name).is_dir() or name.endswith((".py", ".tsv", ".typed")))
+                or not (Path(folder, name).is_dir() or name.endswith((".py", ".tsv", ".typed", ".mjs")))
             ],
         )
         for path in ("README.md", "LICENSE"):

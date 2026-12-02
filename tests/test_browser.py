@@ -1,0 +1,65 @@
+import asyncio
+import json
+
+import pytest
+
+from teave.browser import BrowserAnalyzer, engine_source, model_spec, prepare_text, probe_language
+
+
+@pytest.mark.parametrize("language,folder", [("et", "xlm-roberta-ner"), ("lv", "xlm-roberta-ner"),
+                                            ("fi", "finbert-ner"), ("ru", "rubert-multiconer")])
+def test_browser_selects_pinned_fp32_checkpoint(language, folder):
+    async def infer(request):
+        instruction = json.loads(request)
+        assert instruction["text"] == "📄 Ilse Hammar"
+        assert instruction["spec"] == model_spec(language)
+        assert instruction["spec"]["id"] == folder
+        assert instruction["device"] == "wasm"
+        return json.dumps({"dtype": "fp32", "device": "wasm", "entities": [
+            {"start": 2, "end": 13, "label": "PERSON", "score": .99, "raw_label": "B-PER"},
+        ]})
+
+    result = asyncio.run(BrowserAnalyzer(infer).analyze("📄 Ilse Hammar", language, tasks=("ner",)))
+    assert result.inference["source_revision"] == model_spec(language)["revision"]
+    assert result.analysis.entities[0].start == 2
+    assert result.analysis.entities[0].end == 13
+
+
+def test_browser_cpu_fallback_keeps_full_precision():
+    devices = []
+
+    async def infer(request):
+        device = json.loads(request)["device"]
+        devices.append(device)
+        if device == "webgpu":
+            raise RuntimeError("No compatible GPU")
+        return json.dumps({"dtype": "fp32", "device": device, "entities": []})
+
+    result = asyncio.run(BrowserAnalyzer(infer).analyze("Tere!", "et", device="webgpu"))
+    assert devices == ["webgpu", "wasm"]
+    assert result.inference["fallback_reason"]
+    assert result.inference["dtype"] == "fp32"
+
+
+def test_browser_rejects_quantised_execution():
+    async def infer(request):
+        return '{"dtype":"q8","device":"wasm","entities":[]}'
+
+    with pytest.raises(ValueError, match="FP32"):
+        asyncio.run(BrowserAnalyzer(infer).analyze("Tere!", "et"))
+
+
+def test_browser_can_extract_dates_and_pii_without_an_engine():
+    result = asyncio.run(BrowserAnalyzer().analyze("18. oktoobril 1921", "et",
+                         tasks=("datetime", "pii"), pii_text="info@example.org"))
+    assert result.inference is None
+    assert result.analysis.dates[0].normalized == "1921-10-18"
+    assert result.analysis.pii[0].start == 0
+
+
+def test_wheel_has_engine_and_document_preparation():
+    script = engine_source()
+    assert "export function createBrowserEngine(" in script
+    assert "export function codepointSpans(" in script
+    assert prepare_text("Tere tule-\nmast") == "Tere tulemast"
+    assert not probe_language("Anna")

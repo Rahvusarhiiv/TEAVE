@@ -1,0 +1,132 @@
+"""TEAVE extraction with a local browser/WASM inference engine.
+
+The host runs the JavaScript module supplied by this wheel and provides ONNX
+Runtime (via Transformers.js), model asset access and worker lifecycle.
+"""
+
+from dataclasses import dataclass
+from functools import lru_cache
+from importlib.resources import files
+import json
+import math
+import re
+from typing import Awaitable, Callable, Iterable
+
+from . import Analysis, Analyzer, Task, recognize_pii
+from ._language import Language, language_candidates, resolve_language
+from ._models import MODELS
+from ._ner import EntitySpan, _LABELS
+from ._preprocess import join_wrapped_lines
+from ._browser_boundary import repair_subword_boundaries
+from ._dates.span_index import SpanIndex
+
+
+def prepare_text(text: str, *, join_lines: bool = True) -> str:
+    """Prepare document text while keeping the caller in control of OCR repair."""
+    return join_wrapped_lines(text).text if join_lines else text
+
+
+def probe_language(text: str) -> tuple[tuple[str, float], ...]:
+    """Report the detector results so a frontend can ask about uncertain text."""
+    if len(re.findall(r"[^\W\d_]", text)) < 8:
+        return ()
+    return language_candidates(text)
+
+
+_FOLDERS = {"et": "xlm-roberta-ner", "lv": "xlm-roberta-ner",
+            "fi": "finbert-ner", "ru": "rubert-multiconer"}
+
+
+def model_spec(language: Language) -> dict[str, str]:
+    model = MODELS[language]
+    return {"id": _FOLDERS[language], "source": model.repo, "revision": model.revision,
+            "tokenizer": "sentencepiece" if language in {"et", "lv"} else "wordpiece"}
+
+
+@lru_cache(maxsize=1)
+def engine_source() -> str:
+    """Return a self-contained ES module (no model weights or network imports)."""
+    package = files("teave")
+    return "\n".join(package.joinpath(name).read_text(encoding="utf-8")
+                     for name in ("_browser_spans.mjs", "_browser_engine.mjs"))
+
+
+@dataclass(frozen=True)
+class BrowserAnalysis:
+    analysis: Analysis
+    inference: dict | None = None
+
+
+class BrowserAnalyzer:
+    """Own extraction, language/model selection and FP32 GPU-to-CPU fallback.
+
+    `infer` is the async JS transport for this package's `engine_source()`.
+    Its JSON request contains text for the local worker only. The engine
+    fetches weights, never sends text to a model host, and returns code-point
+    spans for the same document. No inference backend is used for dates/PII.
+    """
+
+    def __init__(self, infer: Callable[[str], Awaitable[str]] | None = None):
+        self._infer = infer
+
+    async def analyze(self, text: str, language: str | None = None, *,
+                      tasks: Iterable[Task] = ("ner", "datetime", "pii"),
+                      pii_text: str | None = None, device: str = "wasm", threads: int = 1,
+                      progress: Callable[[str, float], None] | None = None) -> BrowserAnalysis:
+        selected = frozenset(tasks)
+        if selected - {"ner", "datetime", "pii"}:
+            raise ValueError("Choose datetime, pii or ner")
+        if device not in {"wasm", "webgpu"} or type(threads) is not int or not 1 <= threads <= 32:
+            raise ValueError("Invalid browser device or thread count")
+        lang = resolve_language(text, language)
+        execution = None
+        entities = ()
+        if "ner" in selected:
+            if self._infer is None:
+                raise RuntimeError("The TEAVE FP32 browser engine is not available")
+            spec = model_spec(lang)
+
+            async def predict(backend: str):
+                reply = json.loads(await self._infer(json.dumps(
+                    {"text": text, "spec": spec, "device": backend, "threads": threads},
+                    ensure_ascii=False,
+                )))
+                if reply.get("dtype") != "fp32" or reply.get("device") != backend:
+                    raise ValueError("The TEAVE browser engine did not run FP32 on the requested device")
+                return reply
+
+            fallback = False
+            try:
+                reply = await predict(device)
+            except Exception:
+                if device != "webgpu":
+                    raise
+                fallback = True
+                if progress:
+                    progress("GPU unavailable · retrying on CPU", .35)
+                reply = await predict("wasm")
+            spans = []
+            for row in reply.pop("entities"):
+                span = EntitySpan(**row)
+                if (type(span.start) is not int or type(span.end) is not int
+                        or not (0 <= span.start < span.end <= len(text))
+                        or span.label not in _LABELS.values()
+                        or not isinstance(span.raw_label, str)
+                        or not math.isfinite(span.score) or not 0 <= span.score <= 1):
+                    raise ValueError("The TEAVE browser engine returned an invalid span")
+                spans.append(span)
+            entities = tuple(sorted(spans, key=lambda span: (span.start, span.end, span.label)))
+            execution = {**reply, "model": f"{spec['source']} · FP32 ONNX", "model_id": spec["id"],
+                         "source_revision": spec["revision"], "fallback_reason": "WebGPU unavailable" if fallback else ""}
+        if progress and "datetime" in selected:
+            progress("Extracting dates", .86)
+        dates = Analyzer(workers=1).analyze(text, lang, tasks=selected & {"datetime"}).dates
+        if entities:
+            if progress:
+                progress("Repairing model spans", .87)
+            index = SpanIndex(dates)
+            non_date = [item for item in entities if not index.any_overlap(item.start, item.end)]
+            entities = tuple(repair_subword_boundaries(text, non_date))
+        # A caller may retain the original OCR transcription in its editor.
+        pii = recognize_pii(text if pii_text is None else pii_text, lang) if "pii" in selected else ()
+        return BrowserAnalysis(Analysis(lang, dates, pii, entities), execution)

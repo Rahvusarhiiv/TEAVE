@@ -2,12 +2,12 @@
 name = "teave-native"
 description = "Native pattern scanning for TEAVE"
 repository = "https://github.com/Rahvusarhiiv/TEAVE"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-only"
 publish = false
-include = ["/src/**", "/python/**", "/tests/**", "/tools/build_pure_wheel.py", "/pyproject.toml", "/LICENSE", "/README.md", "/RELEASING.md", "/CHANGELOG.md"]
+include = ["/src/**", "/python/**", "/tests/**", "/tools/build_pure_wheel.py", "/pyproject.toml", "/LICENSE", "/README.md", "/BROWSER.md", "/RELEASING.md", "/CHANGELOG.md"]
 
 [lib]
 name = "_native"

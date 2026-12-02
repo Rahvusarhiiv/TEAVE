@@ -3,11 +3,17 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
+from .event_vocabulary import (
+    CLAUSE_ABBREVIATIONS,
+    DATE_FIELD_HEADINGS,
+    EVENT_CUES,
+    NATAL_ABBREVIATIONS,
+)
 from .schemas import DateSpan
-from .event_vocabulary import EVENT_CUES
 
 
 ADULT_FIELDS = {
@@ -19,156 +25,44 @@ ADULT_FIELDS = {
 CHILD_NOUNS = {'et': r'poeglaps|tütarlaps', 'fi': r'poikalapsi|tyttölapsi',
                'lv': r'zēns|meitene', 'ru': r'мальчик|девочка'}
 BIRTH_CERTIFICATES = {
-    'et': r'sünnitunnistus|sünniregistrist', 'fi': r'syntymätodistus|syntymärekisteristä',
+    'et': r'sünnitunnistus|sünniregistrist',
+    'fi': r'syntymätodistus|syntymä-\s*ja\s+kastetodistus|syntymärekisteri(?:stä|ssä|n)?',
     'lv': r'dzimšanas\s+apliecība|dzimšanas\s+reģistra',
     'ru': r'свидетельство\s+о\s+рождении|книги\s+рождений',
 }
 
 
-_DOCUMENT_DATE_EVENTS = (
-    ("Birth", "🎂", re.compile(r"\b(?:loodi|asutatud|asutati|asutamine|moodustati)\b", re.I)),
-    ("Photo", "📷", re.compile(r"\b(?:foto|fotol|fotod|pildistatud)\b", re.I)),
-    ("Transaction", "💱", re.compile(r"\b(?:ostu\w*|ostis|osteti|müüma|müüs|müüdi|tasus)\b", re.I)),
-    ("Construction", "🏗️", re.compile(r"\b(?:ehitada|ehitati|ehitami\w*)\b", re.I)),
-    (
-        "Death or burial",
-        "🕯️",
-        re.compile(
-            r"\b(?:suri|surid|surnud|surm\w*|surem\w*|matmis\w*|maetud|kuoli\w*|"
-            r"kuolem\w*|miris\w*|nāv\w*|умер\w*|смерт\w*|похорон\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Marriage",
-        "💍",
-        re.compile(
-            r"\b(?:abiellu\w*|abielu\w*|naimis\w*|vihit\w*|laulīb\w*|"
-            r"prec\w*|marri\w*|брак\w*|женил\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Legal or government decision",
-        "⚖️",
-        re.compile(
-            r"\b(?:kohtuistumis\w*|kohtuistung\w*|rahukohtuniku\w*|"
-            r"istung\w*|kohus|kohtu\w*|otsus\w*|kaebus\w*|valitsuse\w*|volikogu\w*|"
-            r"kohtuniku\w*|ministri\w*|ministeeriumi\w*|komitee\w*|"
-            r"määrus\w*|seadus\w*|eelnõu\w*|akt(?:i|is|ist|iga)?)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Education",
-        "🎓",
-        re.compile(
-            r"\b(?:õppi\w*|õpetab|gümna\w*|kool\w*|"
-            r"opisk\w*|koulu\w*|todistus\w*|skol\w*|stud\w*|"
-            r"образован\w*|школ\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Service or work",
-        "🧰",
-        re.compile(
-            r"\b(?:teeni(?:nud|s|stus)\w*|tööta\w*|ametis\w*|"
-            r"parteis|meistritöö\w*|karjäär\w*|palvel\w*|strādā\w*|служи\w*|работа\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Conflict",
-        "⚔️",
-        re.compile(
-            r"\b(?:landesv(?:ä|ää|e)r\w*|lahing\w*|sõja\w*|"
-            r"riigipöörde\w*|purustati|vabastati|sõtta|küüditami\w*|pommitami\w*|annekteeris|sissetungi\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Media or public presentation",
-        "📰",
-        re.compile(r"\b(?:arvustus\w*|ettekanne\w*|eessõna\w*|trükitud|ilmunud|kirjeldanud|ajalehes)\b", flags=re.IGNORECASE),
-    ),
-    ("Event", "🗓️", re.compile(r"\b(?:koosolekul|näitemäng\w*)\b", re.I)),
-    (
-        "Congress or conference",
-        "🗣️",
-        re.compile(
-            r"\b(?:kongress\w*|konverents\w*|congress\w*|conference\w*|"
-            r"kongres\w*|konferenc\w*|конгресс\w*|конференц\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Incident",
-        "⚠️",
-        re.compile(r"\b(?:sõimas\w*|jõllitate\w*)\b", flags=re.IGNORECASE),
-    ),
-    (
-        "Travel",
-        "🧳",
-        re.compile(
-            r"\b(?:tulime|lahkusin|saabusin|sõitsin|reisisin|külastada|viibisin)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Correspondence",
-        "✉️",
-        re.compile(
-            r"\b(?:lugupidamisega|austusega|vastus\w*|saadud|saadetud|"
-            r"kirjast|[^\W\d_]{0,24}kiri)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Document or signature",
-        "✍️",
-        re.compile(
-            r"\b(?:nimel|allkirj\w*|koolijuhataja\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Baptism",
-        "🕊️",
-        re.compile(
-            r"\b(?:ristiti|ristim\w*|kastett\w*|kaste\w*|krist(?:ī|i)t\w*|"
-            r"крещ\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-    (
-        "Birth",
-        "🎂",
-        re.compile(
-            r"\b(?:sünd\w*|sünni\w*|snd\.?|sd\.?|süd\.?|born|synt\w*|dzim\w*|"
-            r"рожд\w*)\b",
-            flags=re.IGNORECASE,
-        ),
-    ),
-)
+def _cue_pattern(alternatives: Iterable[str]) -> re.Pattern[str]:
+    return re.compile(r"\b(?:" + "|".join(alternatives) + r")\b", re.I)
 
+
+_DATE_FIELD_HEADINGS = {
+    label: _cue_pattern(phrases.values())
+    for label, phrases in DATE_FIELD_HEADINGS.items()
+}
 _DOCUMENT_DATE_EVENTS = tuple(
-    (label, emoji, re.compile(pattern.pattern + r"|\b(?:" + "|".join(EVENT_CUES.get(label, (r"(?!)",))) + r")\b", re.I))
-    for label, emoji, pattern in _DOCUMENT_DATE_EVENTS
+    (label, emoji, _cue_pattern(localized.values()))
+    for label, emoji, localized in EVENT_CUES
 )
+_NATAL_ABBREVIATIONS = frozenset().union(*NATAL_ABBREVIATIONS.values())
+_SAFE_ABBREVIATION = re.compile(
+    r"\b(?:" + "|".join((*CLAUSE_ABBREVIATIONS.values(), *sorted(_NATAL_ABBREVIATIONS))) + r")\.", re.I
+)
+_HEADING_SUFFIX = re.compile(r"\s*[.:]?\s*(?:\d{1,2}/)?\s*")
+_POSSIBLE_SURNAME = re.compile(r"^\.?\s+([^\W\d_]{3,})\b")
 
 # A second, deliberately conservative layer for OCR/typing errors in event
 # words. These are correctly spelled representative forms, not observed
 # misspellings. One edit is allowed only in a word of at least seven letters;
 # the productive regular expressions above remain the primary path.
 _FUZZY_EVENT_TERMS: dict[str, tuple[str, ...]] = {
-    "Death or burial": ("suremise", "maetud", "kuoleminen", "pohoronen"),
-    "Marriage": ("abiellunud", "abiellumise", "laulibas"),
+    "Death or burial": ("suremise", "maetud", "kuoleminen", "apbedīšana", "похороны"),
+    "Marriage": ("abiellunud", "abiellumise", "avioliitto", "laulības", "женился"),
     "Legal or government decision": (
         "kohtuniku", "valitsuse", "volikogu", "ministeeriumi", "komitee",
         "määrus", "seadus", "eelnõu"
     ),
-    "Education": ("gümnaasium", "opiskeli", "todistus", "obrazovanie"),
+    "Education": ("gümnaasium", "opiskeli", "todistus", "mācījās", "образование"),
     "Service or work": ("teeninud", "töötanud", "palvelus", "strādāja"),
     "Conflict": ("riigipöörde", "purustati", "vabastati"),
     "Media or public presentation": ("arvustus", "ettekanne"),
@@ -178,7 +72,7 @@ _FUZZY_EVENT_TERMS: dict[str, tuple[str, ...]] = {
     "Correspondence": ("lugupidamisega", "austusega", "saadetud", "ärakiri"),
     "Document or signature": ("allkirjaga", "koolijuhataja"),
     "Baptism": ("ristimine", "kastettu", "kristīts"),
-    "Birth": ("sündinud", "sündimise", "syntyminen", "dzimšanas"),
+    "Birth": ("sündinud", "sündimise", "syntyminen", "dzimšanas", "рождение"),
 }
 
 
@@ -232,12 +126,6 @@ class DateEventCue:
     direction: Literal["before", "overlap", "after"]
 
 
-_SAFE_ABBREVIATION = re.compile(
-    r"\b(?:a|sünd|snd|sd|süd|jaan|veebr|febr|märts|apr|aug|sept|okt|nov|now|dets|jsk|jaosk|no|nr|ev|lut|kog)\.",
-    flags=re.IGNORECASE,
-)
-
-
 def _date_led_entry(source_text: str, span: DateSpan) -> bool:
     prefix = source_text[max(0, span.start - 3):span.start]
     return span.precision == "day" and (span.start == 0 or bool(re.search(r"[.!?\n]\s*$", prefix)))
@@ -260,25 +148,15 @@ def _cue_gap_is_local(source_text: str, cue: DateEventCue, span: DateSpan) -> bo
         gap = re.sub(r"^\s*\.\s*", "", gap)
     if "\n\n" in gap or "\r\n\r\n" in gap or re.search(r"[!?;]", gap):
         return False
-    normalized_gap = " ".join(gap.split())
-    if (
-        cue.label == "Birth"
-        and re.fullmatch(
-            r"(?:aeg\s+ning\s+koht|aeg\s+ja\s+koht)\s*\.?\s*(?:\d{1,2}/)?",
-            normalized_gap,
-            re.I,
-        )
-    ):
-        return True
-    if (
-        cue.label == "Legal or government decision"
-        and re.fullmatch(r"protokoll\s*\.?", normalized_gap, re.I)
-    ):
-        return True
+    heading = _DATE_FIELD_HEADINGS.get(cue.label)
+    if cue.direction == "before" and heading:
+        phrase = heading.match(source_text, cue.start, span.start)
+        if phrase and _HEADING_SUFFIX.fullmatch(source_text, phrase.end(), span.start):
+            return True
     cue_text = source_text[cue.start : cue.end].casefold()
     if (
         cue.direction == "before"
-        and cue_text in {"sünd", "snd", "sd", "süd"}
+        and _SAFE_ABBREVIATION.fullmatch(cue_text + ".")
         and gap.startswith(".")
     ):
         gap = gap[1:]
@@ -315,7 +193,10 @@ def classify_date_cue(
     candidates: list[tuple[int, int, int, DateEventCue]] = []
     direction_rank = {"before": 0, "overlap": 1, "after": 2}
     for priority, (label, emoji, pattern) in enumerate(_DOCUMENT_DATE_EVENTS):
-        exact_matches = tuple(pattern.finditer(window))
+        heading = _DATE_FIELD_HEADINGS.get(label)
+        exact_matches = tuple(pattern.finditer(window)) + (
+            tuple(heading.finditer(window)) if heading else ()
+        )
         exact_bounds = {(match.start(), match.end()) for match in exact_matches}
         fuzzy_matches = tuple(
             match
@@ -349,13 +230,11 @@ def classify_date_cue(
             if (
                 label == "Birth"
                 and cue.direction == "before"
-                and cue_text in {"sünd", "snd", "sd", "süd"}
-                and re.match(
-                    r"(?u)^\.?\s+[A-ZÕÄÖÜŠŽ][^\W\d_'-]{2,}\b",
-                    source_text[cue.end : span.start],
-                )
+                and cue_text in _NATAL_ABBREVIATIONS
             ):
-                continue
+                surname = _POSSIBLE_SURNAME.match(source_text[cue.end : span.start])
+                if surname and surname[1][0].isupper():
+                    continue
             limit = 200 if date_led and direction == "after" else 48
             gap = source_text[span.end:absolute_start] if direction == "after" else ""
             if distance <= limit and not (direction == "after" and re.search(r"\b\d{4}\b", gap)) and _cue_gap_is_local(source_text, cue, span):

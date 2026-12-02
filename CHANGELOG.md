@@ -3,9 +3,9 @@
 ## 0.1.2 (unreleased)
 
 - Added a browser extraction API and a wheel-bundled FP32 ONNX engine.
-  NER selects the same pinned checkpoints as native TEAVE; CPU fallback
-  keeps full precision. Browsers fetch the weights automatically from an
-  operator-configured model host.
+  Browsers fetch the weights automatically from pinned model repositories
+  or an operator-configured model host. Russian browser NER uses Rapido and
+  its trained CRF. CPU fallback keeps full precision.
 
 ## 0.1.1
 

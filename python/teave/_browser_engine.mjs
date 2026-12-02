@@ -89,7 +89,7 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
       key=wanted;
     }
     const inferStarted=performance.now();
-    let start=0, chunks=0;
+    let start=0, chunks=0, unalignedChunks=0;
     const unique=new Map();
     while(start<text.length) {
       let end=Math.min(start+650,text.length);
@@ -106,11 +106,11 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
         end=start+Math.floor((end-start)*.75);
       } while(end>start);
       if(end<=start)throw new Error('The TEAVE tokenizer could not advance');
-      const offsets=spec.tokenizer==='wordpiece' ? wordpieceOffsets(chunk,pieces,tokenizer.config) : sentencepieceOffsets(chunk,pieces);
       emit(`Recognising names · ${Math.round(end/text.length*100)}%`,.42+.4*end/text.length);
-      const input=tokenizer(chunk);
-      let output;
+      let output,input;
       try {
+        const offsets=spec.tokenizer==='wordpiece' ? wordpieceOffsets(chunk,pieces,tokenizer.config) : sentencepieceOffsets(chunk,pieces);
+        input=tokenizer(chunk);
         output=await model(input);
         const {data,dims}=output.logits, width=dims.at(-1), labels=model.config.id2label;
         if(dims.length!==3||dims[0]!==1||dims[1]!==pieces.length)throw new Error('Tokenizer and model output lengths differ');
@@ -128,8 +128,11 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
           const identity=`${span.start}:${span.end}:${span.label}`;
           if(!unique.has(identity)||unique.get(identity).score<span.score)unique.set(identity,span);
         }
+      } catch(error) {
+        if (!(error instanceof SourceAlignmentError)) throw error;
+        unalignedChunks++;
       } finally {
-        for(const tensor of Object.values(input))tensor?.dispose?.();
+        for(const tensor of Object.values(input||{}))tensor?.dispose?.();
         for(const tensor of Object.values(output||{}))tensor?.dispose?.();
       }
       chunks++;
@@ -139,7 +142,8 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
     }
     return {entities:codepointSpans(text,[...unique.values()]),load_ms:Math.round(inferStarted-started),
       inference_ms:Math.round(performance.now()-inferStarted),chunks,device,dtype:'fp32',
-      threads:threadCount,decoder:crf?'crf':'argmax',cross_origin_isolated:Boolean(globalThis.crossOriginIsolated)};
+      threads:threadCount,decoder:crf?'crf':'argmax',cross_origin_isolated:Boolean(globalThis.crossOriginIsolated),
+      unaligned_chunks:unalignedChunks};
   }
 
   return {infer,dispose};

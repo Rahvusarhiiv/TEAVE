@@ -1,0 +1,57 @@
+"""Value-bearing month spans within dates already recognised by the parser.
+
+Offsets are relative to the date's exact processed-text slice, in Python
+codepoints. The browser projects them to the original text before display.
+Generic labels such as aasta/aastal, kuu, päev, kell and their counterparts
+are not values and are never used as a catch-all masking vocabulary.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+import re
+
+from .dates import (MONTH_ROOTS, ROMAN_MONTHS, ESTONIAN_CALENDAR_MONTHS,
+                    ESTONIAN_AMBIGUOUS_MONTH)
+from .historical_dates import _month_number, _shadow_text
+from .schemas import DateSpan
+
+
+@lru_cache(maxsize=4)
+def _month_patterns(language: str):
+    rows = list(MONTH_ROOTS.get(language, ()))
+    if language == 'et':
+        rows.extend(ESTONIAN_CALENDAR_MONTHS.items())
+        rows.extend((month, ESTONIAN_AMBIGUOUS_MONTH) for month in (11, 12))
+    return tuple((month, re.compile(rf'(?:{root})[^\W\d_]*', re.I))
+                 for month, root in rows)
+
+
+def date_month_mask_ranges(item: DateSpan, language: str) -> tuple[tuple[int, int], ...]:
+    if item.pattern == 'estonian-quarter':
+        return tuple(m.span(1) for m in re.finditer(r'(?<!\w)(IV|III|II|I)(?=\.?\s+kvartal)',item.text,re.I))
+    values = (item.normalized, item.range_end, *item.alternatives)
+    months = {int(match[1]) for value in values if value
+              and (match := re.match(r'^(?:\d{4}-|--)(\d{2})', value))}
+    if not months:
+        return ()
+    ranges = []
+    for word in re.finditer(r'[^\W\d_]+', item.text):
+        raw = word[0]
+        token = _shadow_text(raw, language).text if language in {'et', 'lv'} else raw
+        historic = _month_number(token, language) if language in {'et', 'lv'} else None
+        roman = ROMAN_MONTHS.get(raw.upper()) if re.fullmatch(r'[IVXivx]+', raw) else None
+        recognised = historic in months or roman in months or any(
+            month in months and pattern.fullmatch(token)
+            for month, pattern in _month_patterns(language)
+        )
+        if not recognised:
+            continue
+        end = word.end()
+        # A compound's generic month marker carries no calendar value either:
+        # jaanuarikuu -> xxxxxxxxkuu; tammikuun -> xxxxxkuun.
+        if roman is None:
+            suffix = re.search(r'kuu[^\W\d_]*$', raw, re.I)
+            if suffix and suffix.start():
+                end = word.start() + suffix.start()
+        ranges.append((word.start(), end))
+    return tuple(ranges)

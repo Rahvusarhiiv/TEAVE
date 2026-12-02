@@ -3,7 +3,9 @@ import json
 
 import pytest
 
-from teave.browser import BrowserAnalyzer, engine_source, model_spec, prepare_text, probe_language
+from teave import recognize_datetimes
+from teave.browser import (BrowserAnalyzer, classify_date_cue, date_month_mask_ranges, engine_source, model_spec,
+                           prepare_text, probe_language, structured_source)
 
 
 @pytest.mark.parametrize("language,folder,repo,decoder", [
@@ -79,3 +81,25 @@ def test_wheel_has_engine_and_document_preparation():
     assert "export function decodeCRF(" in script
     assert prepare_text("Tere tule-\nmast") == "Tere tulemast"
     assert not probe_language("Anna")
+
+
+def test_wheel_has_structured_extraction_and_value_only_month_masking():
+    script = structured_source()
+    assert "export function createStructuredAnalyzer(" in script
+    assert "recognizeStructured" in script
+    item, = recognize_datetimes("📄 18. oktoobril 1921. aastal", "et")
+    words = [item.text[start:end] for start, end in date_month_mask_ranges(item, "et")]
+    assert words == ["oktoobril"]
+
+
+@pytest.mark.parametrize("language,text", [
+    ("et", "Ta sündis 18. oktoobril 1921."),
+    ("fi", "Hän syntyi 18. lokakuuta 1921."),
+    ("lv", "Viņa dzimusi 18. oktobrī 1921. gadā."),
+    ("ru", "Она родилась 18 октября 1921 года."),
+])
+def test_date_events_keep_local_clues_in_all_languages(language, text):
+    date, = recognize_datetimes(text, language)
+    cue = classify_date_cue(text, date)
+    assert cue.label == "Birth"
+    assert cue.end <= date.start and cue.direction == "before"

@@ -63,6 +63,23 @@ permission before publishing any checkpoint; the converter never uploads it.
    analysis uses repaired text, `pii_text` can preserve offsets in the
    original transcription.
 
+## Structured tags and date display hints
+
+`teave.browser.structured_source()` returns the optional model-free browser
+module. Import it the same way as the inference engine, then call
+`createStructuredAnalyzer(parsePhoneNumberFromString)` with a
+libphonenumber-compatible parser. Use
+`recognizeStructured(text, {dates, entities, phoneCountry, denylist, organizationCodes})`
+for monetary spans, OCR-repaired contacts, local identifiers, and possible
+date encodings in ticket numbers. These are review/masking candidates,
+not verified owners or identities. The module has no network access and uses
+Unicode code-point offsets into the original text.
+
+Use `classify_date_cue(text, span)` for the event label and source-clause cue,
+and `date_month_mask_ranges(span, language)` for value-bearing month offsets
+relative to the date mention. Keep rendering, record lookup, and linking
+the cue to people or places in the application.
+
 The application should display a clear error or offer an explicit dates/PII
 only mode if its FP32 model cannot load. Keep source lookup and evidence
 linking separate: these are application functions, not part of local NER.

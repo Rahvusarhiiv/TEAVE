@@ -19,6 +19,8 @@ from ._ner import EntitySpan, _LABELS
 from ._preprocess import join_wrapped_lines
 from ._browser_boundary import repair_subword_boundaries
 from ._dates.span_index import SpanIndex
+from ._dates.masking import date_month_mask_ranges as date_month_mask_ranges
+from ._dates.events import classify_date_cue as classify_date_cue
 
 
 def prepare_text(text: str, *, join_lines: bool = True) -> str:
@@ -65,6 +67,18 @@ def engine_source() -> str:
     package = files("teave")
     return "\n".join(package.joinpath(name).read_text(encoding="utf-8")
                      for name in ("_browser_spans.mjs", "_browser_crf.mjs", "_browser_engine.mjs"))
+
+
+@lru_cache(maxsize=1)
+def structured_source() -> str:
+    """Return local browser rules for money, identifiers and date fragments.
+
+    The browser imports the module once and supplies its libphonenumber
+    parser. The rules preserve offsets in Unicode code points and make no
+    network requests, including when they use accepted organisation codes
+    or already recognised dates as context.
+    """
+    return files("teave").joinpath("_browser_structured.mjs").read_text(encoding="utf-8")
 
 
 @dataclass(frozen=True)

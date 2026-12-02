@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.4 (unreleased)
+## 0.1.5 (unreleased)
+
+- Match FinBERT's WordPiece boundaries for unknown, punctuation, and CJK
+  tokens. Report unaligned chunks without guessing offsets or throwing away
+  the rest of the document's results.
+
+## 0.1.4
 
 - Browser FinBERT now downloads the pinned FP32 ONNX export from the official
   Kansallisarkisto model repository. The underlying checkpoint is unchanged.

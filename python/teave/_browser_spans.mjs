@@ -1,5 +1,10 @@
 // WordPiece alignment for the pinned cased BERT export. Fail closed on a
 // mismatch; repeated names must follow the tokenizer's forward position.
+const bertPunctuation=String.raw`\p{P}\u0021-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E`;
+const bertToken=new RegExp(String.raw`^[^\s${bertPunctuation}]+|^[${bertPunctuation}]`,'u');
+
+export class SourceAlignmentError extends Error {}
+
 export function wordpieceOffsets(text, pieces, config = {}) {
   let normalized = '';
   const starts = [], ends = [];
@@ -7,34 +12,43 @@ export function wordpieceOffsets(text, pieces, config = {}) {
   for (const char of text) {
     const begin = original;
     original += char.length;
-    if (/[\u0000\ufffd\p{Cc}\p{Cf}]/u.test(char) && !/\s/u.test(char)) continue;
+    if (config.clean_text!==false && /[\ufffd\p{Cc}\p{Cf}\p{Co}\p{Cs}]/u.test(char) && !/[\t\r\n]/.test(char)) continue;
     let value = /\s/u.test(char) ? ' ' : char;
+    // BertNormalizer splits BMP CJK ideographs into individual basic tokens.
+    if(config.handle_chinese_chars!==false && /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u.test(char))value=' '+char+' ';
     if (config.do_lower_case) value = value.toLowerCase();
     if (config.strip_accents === true || (config.strip_accents == null && config.do_lower_case)) {
-      value = value.normalize('NFD').replace(/\p{M}/gu, '');
+      value = value.normalize('NFD').replace(/\p{Mn}/gu, '');
     }
     for (let i = 0; i < value.length; i++) {
       normalized += value[i]; starts.push(begin); ends.push(original);
     }
   }
   let cursor = 0;
-  const special = new Set([config.cls_token || '[CLS]', config.sep_token || '[SEP]', config.pad_token || '[PAD]']);
-  return pieces.map(piece => {
-    if (special.has(piece)) return null;
+  const cls=config.cls_token || '[CLS]', sep=config.sep_token || '[SEP]';
+  const unk=config.unk_token || '[UNK]', pad=config.pad_token || '[PAD]';
+  const special=new Set([cls,sep,unk,pad,config.mask_token || '[MASK]']);
+  return pieces.map((piece,index) => {
+    if ((index===0 && piece===cls) || (index===pieces.length-1 && piece===sep)) return null;
     const continuation = piece.startsWith('##');
     if (!continuation) while (normalized[cursor] === ' ') cursor++;
-    if (piece === (config.unk_token || '[UNK]')) {
+    if (special.has(piece)) {
+      const literal=config.do_lower_case?piece.toLowerCase():piece;
+      if(normalized.startsWith(literal,cursor)){cursor+=literal.length;return null;}
+      if(piece===pad && cursor===normalized.length)return null;
+    }
+    if (piece === unk) {
       // Unknown pieces are never highlighted. Consume their basic-token span
       // so that following tokens still align, including unsupported glyphs.
       const tail = normalized.slice(cursor);
-      const token = tail.match(/^[\p{L}\p{M}\p{N}_]+|^./u)?.[0];
-      if (!token) throw new Error('Cannot align unknown token');
+      const token = tail.match(bertToken)?.[0];
+      if (!token) throw new SourceAlignmentError('Cannot align unknown token');
       cursor += token.length;
       return null;
     }
     const value = continuation ? piece.slice(2) : piece;
-    if (!normalized.startsWith(value, cursor)) {
-      throw new Error(`Source alignment failed at character ${cursor}; no highlights were guessed.`);
+    if (!value || !normalized.startsWith(value, cursor)) {
+      throw new SourceAlignmentError(`Source alignment failed at character ${cursor}; no highlights were guessed.`);
     }
     const span = {start: starts[cursor], end: ends[cursor+value.length-1]};
     cursor += value.length;
@@ -63,13 +77,13 @@ export function sentencepieceOffsets(text, pieces) {
     if (piece.startsWith('▁')) while (normalized[cursor] === ' ') cursor++;
     if (piece === '<unk>') {
       const char = Array.from(normalized.slice(cursor))[0];
-      if (!char) throw new Error('Cannot align unknown SentencePiece token');
+      if (!char) throw new SourceAlignmentError('Cannot align unknown SentencePiece token');
       cursor += char.length;
       return null;
     }
     const value = piece.replaceAll('▁', ' ').trimStart();
     if (!value) return null;
-    if (!normalized.startsWith(value, cursor)) throw new Error(`Source alignment failed at character ${cursor}; no highlights were guessed.`);
+    if (!normalized.startsWith(value, cursor)) throw new SourceAlignmentError(`Source alignment failed at character ${cursor}; no highlights were guessed.`);
     const span = {start:starts[cursor], end:ends[cursor+value.length-1]};
     cursor += value.length;
     return span;

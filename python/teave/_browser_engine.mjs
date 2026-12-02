@@ -28,7 +28,7 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
     if (url.origin!==globalThis.location.origin || !url.pathname.startsWith(prefix)) {
       throw new Error('Unexpected TEAVE model asset request');
     }
-    const match=/^([\w-]+)\/([\w.-]+\.json|onnx\/model\.onnx(?:_data(?:_\d+)?)?)$/.exec(url.pathname.slice(prefix.length));
+    const match=/^([\w-]+)\/([\w.-]+\.json|onnx\/(?:provenance\.json|model\.onnx(?:_data(?:_\d+)?)?))$/.exec(url.pathname.slice(prefix.length));
     if (!match || match[1]!==activeId || !activeBase) {
       throw new Error('Invalid FP32 model asset');
     }
@@ -57,7 +57,8 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
       activeBase=override ? new URL(`${spec.id}/`,override) : checkedBase(spec.asset_url);
       emit(`Loading ${spec.source} · FP32`,.16);
       let response;
-      try { response=await env.fetch(`${prefix}${spec.id}/provenance.json`,{signal:AbortSignal.timeout(15000)}); }
+      const provenanceFile=override ? 'provenance.json' : spec.provenance_file ?? 'provenance.json';
+      try { response=await env.fetch(`${prefix}${spec.id}/${provenanceFile}`,{signal:AbortSignal.timeout(15000)}); }
       catch { throw new Error('TEAVE could not read the FP32 model host. Check the connection and the host’s CORS policy.'); }
       if (response.status===401 || response.status===403) {
         throw new Error(`The FP32 model for ${spec.source} is not publicly accessible (HTTP ${response.status}).`);

@@ -14,7 +14,7 @@ Hugging Face ONNX repository:
 
 | Languages | Browser export |
 | --- | --- |
-| Finnish | [FinBERT NER](https://huggingface.co/paulpall/finbert-ner-onnx) |
+| Finnish | [Official FinBERT NER ONNX export](https://huggingface.co/Kansallisarkisto/finbert-ner/tree/70719afa0f5cc40ada29f3e8c8eb22a8e79207b0/onnx) |
 | Russian | [Rapido NER + trained CRF](https://huggingface.co/paulpall/rapido-ner-entity-onnx) |
 | Estonian, Latvian | [XLM-RoBERTa Large NER](https://huggingface.co/paulpall/roberta-large-ner-onnx) (private pending [license clarification](https://huggingface.co/51la5/roberta-large-NER/discussions/2); anonymous NER unavailable) |
 

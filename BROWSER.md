@@ -16,7 +16,11 @@ Hugging Face ONNX repository:
 | --- | --- |
 | Finnish | [FinBERT NER](https://huggingface.co/paulpall/finbert-ner-onnx) |
 | Russian | [Rapido NER + trained CRF](https://huggingface.co/paulpall/rapido-ner-entity-onnx) |
-| Estonian, Latvian | [XLM-RoBERTa Large NER](https://huggingface.co/paulpall/roberta-large-ner-onnx) (private pending [license clarification](https://huggingface.co/51la5/roberta-large-NER/discussions/2); anonymous NER unavailable) |
+| Estonian, Latvian | [XLM-RoBERTa Large NER](https://huggingface.co/paulpall/roberta-large-ner-onnx) |
+
+All three pinned exports are public and can be fetched anonymously. The
+[upstream XLM-RoBERTa license discussion](https://huggingface.co/51la5/roberta-large-NER/discussions/2)
+is separate from whether the export is accessible.
 
 Operators preparing a different approved host can export the FinBERT and
 XLM-RoBERTa checkpoints from their original format on a desktop with enough RAM

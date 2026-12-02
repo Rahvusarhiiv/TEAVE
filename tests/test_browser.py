@@ -8,20 +8,21 @@ from teave.browser import (BrowserAnalyzer, classify_date_cue, date_month_mask_r
                            prepare_text, probe_language, structured_source)
 
 
-@pytest.mark.parametrize("language,folder,repo,decoder", [
-    ("et", "xlm-roberta-ner", "roberta-large-ner-onnx", "argmax"),
-    ("lv", "xlm-roberta-ner", "roberta-large-ner-onnx", "argmax"),
-    ("fi", "finbert-ner", "finbert-ner-onnx", "argmax"),
-    ("ru", "rapido-ner", "rapido-ner-entity-onnx", "crf"),
+@pytest.mark.parametrize("language,folder,repo,decoder,provenance_file", [
+    ("et", "xlm-roberta-ner", "paulpall/roberta-large-ner-onnx", "argmax", None),
+    ("lv", "xlm-roberta-ner", "paulpall/roberta-large-ner-onnx", "argmax", None),
+    ("fi", "finbert-ner", "Kansallisarkisto/finbert-ner", "argmax", "onnx/provenance.json"),
+    ("ru", "rapido-ner", "paulpall/rapido-ner-entity-onnx", "crf", None),
 ])
-def test_browser_selects_pinned_fp32_checkpoint(language, folder, repo, decoder):
+def test_browser_selects_pinned_fp32_checkpoint(language, folder, repo, decoder, provenance_file):
     async def infer(request):
         instruction = json.loads(request)
         assert instruction["text"] == "📄 Ilse Hammar"
         assert instruction["spec"] == model_spec(language)
         assert instruction["spec"]["id"] == folder
         assert instruction["spec"]["decoder"] == decoder
-        assert instruction["spec"]["asset_url"].startswith(f"https://huggingface.co/paulpall/{repo}/resolve/")
+        assert instruction["spec"]["asset_url"].startswith(f"https://huggingface.co/{repo}/resolve/")
+        assert instruction["spec"].get("provenance_file") == provenance_file
         assert len(instruction["spec"]["asset_url"].split("/")[-2]) == 40
         assert instruction["device"] == "wasm"
         return json.dumps({"dtype": "fp32", "device": "wasm", "decoder": decoder, "entities": [

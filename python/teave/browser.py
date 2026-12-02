@@ -39,7 +39,7 @@ _XLM_EXPORT = ("paulpall/roberta-large-ner-onnx", "4b8518c5978c6178c2204d286c3a4
 _ASSETS = {
     "et": _XLM_EXPORT,
     "lv": _XLM_EXPORT,
-    "fi": ("paulpall/finbert-ner-onnx", "1f878421a260466c4a630bc8fddc8e7657b8be69"),
+    "fi": ("Kansallisarkisto/finbert-ner", "70719afa0f5cc40ada29f3e8c8eb22a8e79207b0"),
     "ru": ("paulpall/rapido-ner-entity-onnx", "47500b07d7b97097456b4bcdf83576af1de16354"),
 }
 _FOLDERS = {"et": "xlm-roberta-ner", "lv": "xlm-roberta-ner",
@@ -56,9 +56,14 @@ def model_spec(language: Language) -> dict[str, str | int]:
                 "revision": "f25efde00c476f568b4177da1ed1ad0a81189136",
                 "tokenizer": "sentencepiece", "decoder": "crf", "labels": 7, "asset_url": export}
     model = MODELS[language]
-    return {"id": _FOLDERS[language], "source": model.repo, "revision": model.revision,
-            "tokenizer": "wordpiece" if language == "fi" else "sentencepiece",
-            "decoder": "argmax", "asset_url": export}
+    spec: dict[str, str | int] = {
+        "id": _FOLDERS[language], "source": model.repo, "revision": model.revision,
+        "tokenizer": "wordpiece" if language == "fi" else "sentencepiece",
+        "decoder": "argmax", "asset_url": export,
+    }
+    if language == "fi":
+        spec["provenance_file"] = "onnx/provenance.json"
+    return spec
 
 
 @lru_cache(maxsize=1)

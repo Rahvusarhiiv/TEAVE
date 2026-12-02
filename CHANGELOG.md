@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.1.3 (unreleased)
+## 0.1.4 (unreleased)
+
+- Browser FinBERT now downloads the pinned FP32 ONNX export from the official
+  Kansallisarkisto model repository. The underlying checkpoint is unchanged.
+
+## 0.1.3
 
 - Browser NER fetches its separately hosted, pinned FP32 exports; Russian uses
   Rapido with the learned CRF decoder.

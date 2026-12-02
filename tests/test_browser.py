@@ -3,19 +3,28 @@ import json
 
 import pytest
 
-from teave.browser import BrowserAnalyzer, engine_source, model_spec, prepare_text, probe_language
+from teave import recognize_datetimes
+from teave.browser import (BrowserAnalyzer, classify_date_cue, date_month_mask_ranges, engine_source, model_spec,
+                           prepare_text, probe_language, structured_source)
 
 
-@pytest.mark.parametrize("language,folder", [("et", "xlm-roberta-ner"), ("lv", "xlm-roberta-ner"),
-                                            ("fi", "finbert-ner"), ("ru", "rubert-multiconer")])
-def test_browser_selects_pinned_fp32_checkpoint(language, folder):
+@pytest.mark.parametrize("language,folder,repo,decoder", [
+    ("et", "xlm-roberta-ner", "roberta-large-ner-onnx", "argmax"),
+    ("lv", "xlm-roberta-ner", "roberta-large-ner-onnx", "argmax"),
+    ("fi", "finbert-ner", "finbert-ner-onnx", "argmax"),
+    ("ru", "rapido-ner", "rapido-ner-entity-onnx", "crf"),
+])
+def test_browser_selects_pinned_fp32_checkpoint(language, folder, repo, decoder):
     async def infer(request):
         instruction = json.loads(request)
         assert instruction["text"] == "📄 Ilse Hammar"
         assert instruction["spec"] == model_spec(language)
         assert instruction["spec"]["id"] == folder
+        assert instruction["spec"]["decoder"] == decoder
+        assert instruction["spec"]["asset_url"].startswith(f"https://huggingface.co/paulpall/{repo}/resolve/")
+        assert len(instruction["spec"]["asset_url"].split("/")[-2]) == 40
         assert instruction["device"] == "wasm"
-        return json.dumps({"dtype": "fp32", "device": "wasm", "entities": [
+        return json.dumps({"dtype": "fp32", "device": "wasm", "decoder": decoder, "entities": [
             {"start": 2, "end": 13, "label": "PERSON", "score": .99, "raw_label": "B-PER"},
         ]})
 
@@ -49,6 +58,14 @@ def test_browser_rejects_quantised_execution():
         asyncio.run(BrowserAnalyzer(infer).analyze("Tere!", "et"))
 
 
+def test_browser_does_not_silently_run_rapido_without_crf():
+    async def infer(request):
+        return '{"dtype":"fp32","device":"wasm","decoder":"argmax","entities":[]}'
+
+    with pytest.raises(ValueError, match="trained CRF"):
+        asyncio.run(BrowserAnalyzer(infer).analyze("Привет!", "ru", tasks=("ner",)))
+
+
 def test_browser_can_extract_dates_and_pii_without_an_engine():
     result = asyncio.run(BrowserAnalyzer().analyze("18. oktoobril 1921", "et",
                          tasks=("datetime", "pii"), pii_text="info@example.org"))
@@ -61,5 +78,28 @@ def test_wheel_has_engine_and_document_preparation():
     script = engine_source()
     assert "export function createBrowserEngine(" in script
     assert "export function codepointSpans(" in script
+    assert "export function decodeCRF(" in script
     assert prepare_text("Tere tule-\nmast") == "Tere tulemast"
     assert not probe_language("Anna")
+
+
+def test_wheel_has_structured_extraction_and_value_only_month_masking():
+    script = structured_source()
+    assert "export function createStructuredAnalyzer(" in script
+    assert "recognizeStructured" in script
+    item, = recognize_datetimes("📄 18. oktoobril 1921. aastal", "et")
+    words = [item.text[start:end] for start, end in date_month_mask_ranges(item, "et")]
+    assert words == ["oktoobril"]
+
+
+@pytest.mark.parametrize("language,text", [
+    ("et", "Ta sündis 18. oktoobril 1921."),
+    ("fi", "Hän syntyi 18. lokakuuta 1921."),
+    ("lv", "Viņa dzimusi 18. oktobrī 1921. gadā."),
+    ("ru", "Она родилась 18 октября 1921 года."),
+])
+def test_date_events_keep_local_clues_in_all_languages(language, text):
+    date, = recognize_datetimes(text, language)
+    cue = classify_date_cue(text, date)
+    assert cue.label == "Birth"
+    assert cue.end <= date.start and cue.direction == "before"

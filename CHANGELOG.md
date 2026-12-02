@@ -1,11 +1,18 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.1.3 (unreleased)
+
+- Browser NER fetches its separately hosted, pinned FP32 exports; Russian uses
+  Rapido with the learned CRF decoder.
+- Added wheel-delivered OCR-aware money, URL, banking, document and phone
+  recognition, date event cues, and masking hints for dates. Source offsets
+  stay in Unicode code points.
+
+## 0.1.2
 
 - Added a browser extraction API and a wheel-bundled FP32 ONNX engine.
-  NER selects the same pinned checkpoints as native TEAVE; CPU fallback
-  keeps full precision. Browsers fetch the weights automatically from an
-  operator-configured model host.
+  Browsers fetch the weights from an operator-configured model host.
+  CPU fallback keeps full precision.
 
 ## 0.1.1
 

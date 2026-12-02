@@ -1,0 +1,351 @@
+// TEAVE model-free browser extraction. A host supplies the phone parser;
+// no source text or identifiers ever leave this module.
+export function createStructuredAnalyzer(parsePhoneNumberFromString) {
+  if(typeof parsePhoneNumberFromString!=='function')throw new TypeError('TEAVE needs a libphonenumber-compatible parser');
+
+  const CURRENCY_FAMILIES={DOLLAR:['USD','CAD','AUD','NZD','SGD','HKD'],KROON:['EEK','SEK','NOK','DKK','ISK'],RUBLE:['RUB','RUR','SUR','BYN','BYR'],MARK:['DEM','FIM','BAM']};
+  const EXPLICIT_CURRENCIES=['EUR','GBP',...new Set(Object.values(CURRENCY_FAMILIES).flat())];
+
+  // Restricted OCR repairs for local token grammars only. Never edit the source.
+  // Project repaired UTF-16 matches back to original Unicode-codepoint spans.
+  function lexicalShadow(source,rules=[]) {
+    let text=source,starts=[],ends=[],point=0;
+    for(const char of source){for(let i=0;i<char.length;i++){starts.push(point);ends.push(point+1);}point++;}
+    for(const {pattern,edit} of rules) {
+      const pieces=[],nextStarts=[],nextEnds=[];let cursor=0;
+      const copy=(from,to)=>{pieces.push(text.slice(from,to));for(let i=from;i<to;i++){nextStarts.push(starts[i]);nextEnds.push(ends[i]);}};
+      for(const match of text.matchAll(new RegExp(pattern.source,pattern.flags))) {
+        const change=edit(match),start=match.index+(change.offset||0),end=start+change.length;
+        if(start<cursor)continue;copy(cursor,start);pieces.push(change.value);
+        for(let i=0;i<change.value.length;i++){nextStarts.push(starts[start]);nextEnds.push(ends[end-1]);}cursor=end;
+      }
+      copy(cursor,text.length);text=pieces.join('');starts=nextStarts;ends=nextEnds;
+    }
+    return {text,project(start,end){return {start:starts[start],end:ends[end-1]};}};
+  }
+
+  const moneyRepairs=[
+    {pattern:/(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})/gu,edit:m=>({length:m[0].length,value:''})},
+    {pattern:/(?<=\d)[ \t]*\r?\n[ \t]*(?=\d{3}(?!\d))/g,edit:m=>({length:m[0].length,value:' '})},
+    {pattern:/(?<!:\d[,.])(?<!:\d{2}[,.])(?<=\d[,.])[ \t]+(?=\d{1,2}(?!\d))/g,edit:m=>({length:m[0].length,value:''})},
+  ];
+  const domainRepairs=[
+    {pattern:/(?:https?:\/\/|www\.)[\p{L}\p{N}.-]{1,253}\.([ \t]*\r?\n[ \t]*)(?:ee|fi|lv|ru|com|org|net|eu|edu|gov|io|uk|de|fr|se|no)(?![\p{L}\p{N}-])/giu,
+      edit:m=>({offset:m[0].indexOf(m[1]),length:m[1].length,value:''})},
+  ];
+
+
+  const PHONE_PREFIX=/(?<![\p{L}\p{N}])(?:kontakttelefon|lauatelefon|telefon(?:inumber)?|tel|telephone|phone|mobile|mobiil|mob|puhelin(?:numero)?|tālrunis|telefons|телефон|мобильный)(?:[ \t]+(?:nr\.?|number|nro))?[ \t:,.=-]{0,8}$/iu;
+  const countryForLanguage=language=>({et:'EE',fi:'FI',lv:'LV',ru:'RU'}[language]||'EE');
+  // Eesti numeratsiooniplaan, 01.05.2025. Structure only: no allocation/owner
+  // verification and no checksum. Seven-digit mobile ranges are §20 exceptions.
+  const eeOrdinary=/^(?:(?:3[23589]|4[3-8]|6\d|7[1-9]|88)\d{5}|40\d{6}|(?:5\d|8[1-4])\d{6}|(?:50|52)\d{5}|(?:51[0-8]|55[0-4]|55[78])\d{4}|(?:5195|564[0-4]|565[1-589])\d{3}|70[0-2]\d{5}|8000\d{6}|8001\d{4}|800[2-9]\d{3}|900\d{4})$/;
+  function normalisePhone(value,country='EE',{allowShort=false}={}) {
+    const raw=String(value||'').trim();if(!/^[+\d ()-]+$/.test(raw))return null;
+    const digits=raw.replace(/\D/g,'');if(!digits||digits.length>17)return null;
+    const international=raw.startsWith('+')||raw.startsWith('00');
+    if(!international&&country==='EE'&&allowShort&&/^(?:116\d{3}|1\d{2,4})$/.test(digits))
+      return {normalised_phone:digits,phone_country:'EE',phone_type:'short-service',validation:'national-service-format'};
+    const text=raw.replace(/^00/,'+');
+    try {
+      const parsed=parsePhoneNumberFromString(text,{defaultCountry:country,extract:false});
+      if(!parsed||parsed.number.length-1>15||!parsed.countryCallingCode)return null;
+      if(parsed.countryCallingCode==='372') {
+        if(!eeOrdinary.test(parsed.nationalNumber)&&!(parsed.nationalNumber.length===12&&parsed.isValid()))return null;
+        if(!international&&digits!==parsed.nationalNumber)return null;
+      }else if(!parsed.isValid())return null;
+      return {normalised_phone:parsed.number,phone_country:parsed.country||'',phone_type:parsed.getType()||'telephone',validation:'numbering-plan-format'};
+    }catch{return null;}
+  }
+
+  function phoneCandidates(text,country='EE') {
+    const output=[];
+    const scan=(regex,international)=>{for(const match of text.matchAll(regex)) {
+      const labelled=PHONE_PREFIX.test(text.slice(Math.max(0,match.index-65),match.index));
+      if(!international&&!labelled)continue;
+      const checked=normalisePhone(match[0],country,{allowShort:labelled});
+      if(checked)output.push({start:match.index,end:match.index+match[0].length,kind:'PHONE_NUMBER',source:'local-phone-plan',...checked});
+    }};
+    scan(/(?<![\p{L}\p{N}])(?:\+|00)\d(?:[ ()-]{0,3}\d){5,16}(?![\p{L}\p{N}]|[ ()-]{0,3}\d)/gu,true);
+    scan(/(?<![\p{L}\p{N}])\d(?:[ ()-]{0,3}\d){2,11}(?![\p{L}\p{N}]|[ ()-]{0,3}\d)/gu,false);
+    return output;
+  }
+
+  // Vero's 2023 control-character specification. Checks do not verify issuance,
+  // ownership or registry status. All processing stays on the user's device.
+  const controls='0123456789ABCDEFHJKLMNPRSTUVWXY';
+  function finnishPersonalCodeInfo(value) {
+    const code=String(value||'').toUpperCase(),m=code.match(/^(\d{2})(\d{2})(\d{2})([+\-YXWVUABCDEF])(\d{3})([0-9A-Z])$/);
+    if(!m)return null;
+    const [,dd,mm,yy,century,individual,check]=m,year=(century==='+'?1800:'-YXWVU'.includes(century)?1900:2000)+Number(yy);
+    const date=new Date(Date.UTC(year,Number(mm)-1,Number(dd)));
+    if(date.getUTCFullYear()!==year||date.getUTCMonth()!==Number(mm)-1||date.getUTCDate()!==Number(dd)||Number(individual)<2)return null;
+    if(controls[Number(dd+mm+yy+individual)%31]!==check)return null;
+    return {birth:`${year}-${mm}-${dd}`,sex:Number(individual)%2?'Male':'Female'};
+  }
+  function validFinnishBusinessCode(value) {
+    const m=String(value||'').match(/^(\d{7})-(\d)$/);if(!m||/^0+$/.test(m[1]))return false;
+    const mod=[7,9,10,5,8,4,2].reduce((sum,w,i)=>sum+w*Number(m[1][i]),0)%11;
+    return mod!==1&&Number(m[2])===(mod===0?0:11-mod);
+  }
+
+  const codeValue=value=>/^\d{7}-\d$/.test(String(value||'').trim())?String(value).trim():String(value||'').toUpperCase().replace(/[\s.-]/g,'');
+  // UTF-16 offsets here are converted with all other pattern candidates by the
+  // sensitive-span detector's single shared Unicode offset table.
+  function organizationCodeCandidates(text,knownCodes=new Map()) {
+    const rows=[];
+    const prefix=index=>text.slice(Math.max(0,index-65),index);
+    const reg=/(?:re[g6](?:istri)?[. -]*(?:nr\.?|kood)|registrikood|registration\s+(?:number|no\.?)|registry\s+code|reģistrācijas\s+(?:numurs|nr\.?)|rekisterinumero|регистрационн\p{L}*\s+номер)[\s:=.-]{0,8}$/iu;
+    const eori=/EORI(?:[ \t]+(?:number|nr\.?|numurs|numero|номер))?[\s:=-]{0,8}$/iu;
+    const tax=/(?:tax[ \t]*(?:id|code)|maksukohustuslase[ \t]+(?:kood|registrikood))[\s:=-]{0,8}$/iu;
+    for(const match of text.matchAll(/(?<![\p{L}\p{N}])\d{7}-\d(?![\p{L}\p{N}])/gu)){
+      const code=match[0],valid=validFinnishBusinessCode(code);
+      if(valid||/(?:Y-tunnus|Business ID)[\s:]*$/iu.test(prefix(match.index)))rows.push({start:match.index,end:match.index+code.length,kind:'FI_BUSINESS_CODE',code,validation:valid?'checksum':'possible-identifier',source:'local-organization-code'});
+    }
+    for(const match of text.matchAll(/(?<![\p{L}\p{N}])(?:EE[ \t]*\d{8,11}|A\d{10}|\d{8})(?![\p{L}\p{N}])/giu)) {
+      const code=codeValue(match[0]),known=knownCodes.get(code),before=prefix(match.index);
+      let kind=known?.[0]?.kind;
+      if(kind==='REGISTRY_CODE'&&!reg.test(before)&&PHONE_PREFIX.test(before))continue;
+      if(!kind)kind=eori.test(before)&&/^EE(?:\d{8}|\d{11})$/.test(code)?'EORI_CODE':/^EE\d{9}$/.test(code)?'VAT_CODE':reg.test(before)&&/^\d{8}$/.test(code)?'REGISTRY_CODE':tax.test(before)&&/^A\d{10}$/.test(code)?'TAX_CODE':null;
+      if(kind)rows.push({start:match.index,end:match.index+match[0].length,kind,code,
+        validation:known?'accepted-source-code-agreement':kind==='VAT_CODE'?'country-and-length':'labelled-identifier',source:'local-organization-code'});
+    }
+    return rows;
+  }
+
+  // Explicit currency + amount grammar, not arbitrary numeric sequences. Values
+  // retain their source currency: no exchange rates or historical currency guess.
+  const currencies=[
+    ['USD',String.raw`(?:USA|US|Ameerika(?:[ \t]+Ühendriikide)?)[ \t]+dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in)?|US\$|USD`],
+    ['EUR',String.raw`EUR|€|euro(?:t|d|des|a|a?in)?|eiro|евро`],
+    ['GBP',String.raw`GBP|£|nael(?:sterling)?(?:it|id|i|a|u|tes|ades)?|pound(?:s)?`],
+    ['EEK',String.raw`EEK|Eesti[ \t]+kroon(?:i|ides|iga)?`],
+    ['FIM',String.raw`FIM|Soome[ \t]+mark(?:a|ka|kaa)?`],
+    ['RUB',String.raw`RUB`],
+    ['RUBLE',String.raw`rubl(?:a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rubļ(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|Rbl\.?`],
+    ['DOLLAR',String.raw`\$|dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in|s)?|dolār(?:i|u|os|s)|доллар(?:ов|а|ы|у|ами)?`],
+    ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)`],
+    ['MARK',String.raw`mark(?:a|ka|kaa|an|i|ades)?|мар(?:ка|ки|ок)`],
+    ...EXPLICIT_CURRENCIES.filter(code=>!['USD','EUR','GBP','EEK','FIM','RUB'].includes(code)).map(code=>[code,code]),
+  ];
+  const scales=[
+    [1000000000,String.raw`miljard(?:it|i)?|miljard(?:ia|in)?|miljard(?:u|i)|миллиард(?:ов|а)?|billion`],
+    [1000000,String.raw`miljon(?:it|i)?|miljoon(?:a|aa|an|ia)|miljon(?:u|i)|миллион(?:ов|а)?|million`],
+    [1000,String.raw`tuhat(?:ta)?|tuhande(?:t)?|tūkstoš(?:i|u)?|тысяч(?:а|и)?|thousand`],
+  ];
+  const gap=String.raw`[ \t\u00a0\u202f]*(?:\r?\n[ \t\u00a0\u202f]*)?`;
+  const number=String.raw`(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{1,3}(?:[,.][ \t]*\d{3})+|\d+)(?:[,.][ \t]*\d{1,2})?`;
+  const unit=currencies.map(([,pattern])=>`(?:${pattern})`).join('|');
+  const scale=scales.map(([,pattern])=>`(?:${pattern})`).join('|');
+  const currencyMatchers=currencies.map(([code,pattern])=>[code,new RegExp(`^(?:${pattern})$`,'iu')]);
+  const scaleMatchers=scales.map(([value,pattern])=>[value,new RegExp(`^(?:${pattern})$`,'iu')]);
+  const quantity=String.raw`(?<first>${number})(?:${gap}(?<firstScale>${scale})(?!\p{L}))?(?:${gap}[–—-]${gap}(?<last>${number})(?:${gap}(?<lastScale>${scale})(?!\p{L}))?)?`;
+  const suffix=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])${quantity}${gap}(?<currency>${unit})(?![\p{L}\p{N}])`,'giu');
+  const prefix=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<currency>${unit})(?!\p{L})${gap}${quantity}(?![\p{L}\p{N}]|[,.][ \t]*\d)`,'giu');
+
+  function decimal(value) {
+    const compact=value.replace(/[ \u00a0\u202f]/g,'');
+    if(/^\d+[,.]\d{1,2}$/.test(compact))return compact.replace(',','.');
+    if(/^\d+$/.test(compact))return compact;
+    // A lone separator followed by three digits is locale-ambiguous. Retain
+    // the surface rather than silently converting 1,234 / 1.234 to a value.
+    return null;
+  }
+  function multiplier(value) {
+    if(!value)return 1;
+    return scaleMatchers.find(([,pattern])=>pattern.test(value))?.[0]??1;
+  }
+  function detectMoneySpans(text,{entities=[]}={}) {
+    const shadow=lexicalShadow(text,moneyRepairs),matches=[];
+    for(const pattern of [suffix,prefix])for(const match of shadow.text.matchAll(new RegExp(pattern.source,pattern.flags))) {
+      const g=match.groups;
+      const currency=currencyMatchers.find(([,pattern])=>pattern.test(g.currency))?.[0];
+      const values=[g.first,...(g.last?[g.last]:[])];
+      const factors=[multiplier(g.firstScale||g.lastScale),...(g.last?[multiplier(g.lastScale)]:[])];
+      // A suffix already binds this currency to the preceding amount. Do not
+      // steal the same sign for a longer receipt/ticket number on the next line.
+      const currencyStart=match.index+(pattern===prefix?0:match[0].lastIndexOf(g.currency));
+      if(['MARK','KROON','DOLLAR','RUBLE'].includes(currency)){
+        const part=shadow.project(currencyStart,currencyStart+g.currency.length);
+        if(entities.some(e=>e.label==='PERSON'&&e.start<part.end&&part.start<e.end))continue;
+        // Capitalised currency homonyms in a surname/given-name index are not
+        // amounts. No dictionary of personal names is needed.
+        if(/^\p{Lu}\p{Ll}+$/u.test(g.currency)&&(/\p{Lu}[\p{L}-]+,[ \t]*$/u.test(shadow.text.slice(Math.max(0,currencyStart-80),currencyStart))||/^[ \t]*,[ \t]*\p{Lu}\p{Ll}/u.test(shadow.text.slice(currencyStart+g.currency.length,currencyStart+g.currency.length+80))))continue;
+      }
+      if(pattern===prefix&&matches.some(m=>m.currency_start===currencyStart))continue;
+      matches.push({start:match.index,end:match.index+match[0].length,currency_start:currencyStart,kind:'MONEY',source:'local-money-pattern',
+        validation:'explicit-currency',currency,currency_text:g.currency,amounts:values.map(decimal),
+        number_texts:values,multipliers:factors});
+    }
+    // Prefix/suffix grammars can overlap; one longest source occurrence wins.
+    const accepted=[];
+    for(const match of matches.sort((a,b)=>a.start-b.start||b.end-a.end)) {
+      const previous=accepted.at(-1);
+      if(previous&&previous.end>match.start) {
+        if(match.end-match.start>previous.end-previous.start)accepted[accepted.length-1]=match;
+      }else accepted.push(match);
+    }
+    return accepted.sort((a,b)=>a.start-b.start).map(span=>({...span,...shadow.project(span.start,span.end)}));
+  }
+
+  // Local, model-free MASKING candidates. These are not identity facts, verified
+  // owners, or public-search terms. No network requests or persistent storage.
+  // All public offsets use Unicode code points, like the Python document spans.
+  const ibanLengths={AL:28,AD:24,AT:20,AZ:28,BH:22,BE:16,BA:20,BR:29,BG:22,CR:22,HR:21,CY:28,CZ:24,DK:18,DO:28,EE:20,FO:18,FI:18,FR:27,GE:22,DE:22,GI:23,GR:27,GL:18,GT:28,HU:28,IS:26,IE:22,IL:23,IT:27,JO:30,KZ:20,XK:20,KW:30,LV:21,LB:28,LI:21,LT:20,LU:20,MT:31,MR:27,MU:30,MC:27,MD:24,ME:22,NL:18,MK:19,NO:15,PK:24,PS:29,PL:28,PT:25,QA:29,RO:24,LC:32,SM:27,ST:25,SA:24,RS:22,SC:31,SK:24,SI:19,ES:24,SE:24,CH:21,TL:23,TN:24,TR:26,UA:29,AE:23,GB:22,VA:22,VG:24};
+  const ibanPattern=new RegExp(`\\b(?:${Object.entries(ibanLengths).map(([country,length])=>`${country}\\d{2}(?:[ \\t]?[A-Z0-9]){${length-4}}`).join('|')})(?![A-Z0-9])`,'gi');
+  const contexts={
+    car:/\b(?:auto|auton|sõiduk|numbrimärk|registration|vehicle|car|rekisteri|automašīn|numurzīm)\p{L}*|автомобил|машин|номер[ау]?\s/iu,
+    document:/\b(?:pass|passport|dokument|document|isikutunnistus|id[- ]?kaart|identity|henkilö|pase|dokuments)\p{L}*|паспорт|документ/iu,
+    card:/\b(?:card|credit|kaart|krediit|kortti|maksukort|karte|kartes)\p{L}*|карт[аыу]|кредитн/iu,
+  };
+
+  function luhn(value) {
+    const digits=value.replace(/[ -]/g,'');
+    if(!/^\d{13,19}$/.test(digits)||/^([0-9])\1+$/.test(digits))return false;
+    let sum=0;
+    for(let i=digits.length-1,alternate=false;i>=0;i--,alternate=!alternate) {
+      let n=Number(digits[i]);if(alternate){n*=2;if(n>9)n-=9;}sum+=n;
+    }
+    return sum%10===0;
+  }
+  function validIban(value) {
+    const compact=value.replace(/[ \t]/g,'').toUpperCase();
+    if(!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(compact)||compact.length!==ibanLengths[compact.slice(0,2)])return false;
+    let mod=0;
+    for(const char of compact.slice(4)+compact.slice(0,4))for(const digit of /[A-Z]/.test(char)?String(char.charCodeAt(0)-55):char)mod=(mod*10+Number(digit))%97;
+    return mod===1;
+  }
+  function personalCodeChecks(value) {
+    if(!/^[1-6]\d{10}$/.test(value))return {checksum:false,calendar:false};
+    const digits=Array.from(value,Number), century=1700+Math.ceil(digits[0]/2)*100;
+    const year=century+Number(value.slice(1,3)),month=Number(value.slice(3,5)),day=Number(value.slice(5,7));
+    const date=new Date(Date.UTC(year,month-1,day));
+    const calendar=date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day;
+    const weighted=weights=>weights.reduce((sum,w,i)=>sum+w*digits[i],0)%11;
+    let check=weighted([1,2,3,4,5,6,7,8,9,1]);
+    if(check===10)check=weighted([3,4,5,6,7,8,9,1,2,3]);
+    if(check===10)check=0;
+    return {checksum:check===digits[10],calendar};
+  }
+  function ipAddress(value) {
+    if(value.includes(':')) {
+      try{return new URL(`http://[${value}]/`).hostname.startsWith('[');}catch{return false;}
+    }
+    return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value)&&value.split('.').every(n=>Number(n)<=255&&(n==='0'||!n.startsWith('0')));
+  }
+  const trimURL=value=>value.replace(/[.,;:!?]+$/u,'').replace(/[)\]}]+$/u,tail=>{
+    // Keep balanced URL parentheses; remove prose closing punctuation only.
+    let result=tail;
+    for(const [open,close] of [['(',')'],['[',']'],['{','}']]) {
+      const excess=value.split(close).length-value.split(open).length;
+      for(let i=0;i<excess;i++)result=result.replace(close,'');
+    }
+    return result;
+  });
+
+  function detectSensitiveSpans(text,{denylist=[],organizationCodes=new Map(),phoneCountry='EE'}={}) {
+    const raw=[];
+    const add=(start,end,kind,validation='syntax')=>{if(start<end)raw.push({start,end,kind,validation,source:'local-pattern'});};
+    function scan(pattern,kind,check=()=>true) {
+      // Re-create regexes: a shared global lastIndex must not leak between scans.
+      for(const match of text.matchAll(new RegExp(pattern.source,pattern.flags))) {
+        const status=check(match[0],match.index);
+        if(status)add(match.index,match.index+match[0].length,kind,typeof status==='string'?status:'syntax');
+      }
+    }
+    const context=(kind,start,length)=>contexts[kind].test(text.slice(Math.max(0,start-45),start+length+25));
+    scan(/(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}](?:[\p{L}\p{N}.-]{0,251}[\p{L}\p{N}])?\.[\p{L}]{2,63}(?![\p{L}\p{N}-])/gu,'EMAIL_ADDRESS');
+    const urlShadow=lexicalShadow(text,domainRepairs);
+    const addURL=(start,value)=>{const projected=urlShadow.project(start,start+value.length);
+      // Existing raw candidates use UTF-16 offsets. A URL's projected CP span
+      // is marked explicitly and bypasses the final shared conversion.
+      raw.push({...projected,kind:'URL',validation:'syntax',source:'local-pattern',normalized_url:value,codepoint_offsets:true});};
+    for(const match of urlShadow.text.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"\u0000-\u001f]+/giu)) {
+      const value=trimURL(match[0]);
+      try{const url=new URL(value.startsWith('www.')?'https://'+value:value);if(url.hostname)addURL(match.index,value);}catch{}
+    }
+    // Bare domains: an explicit public-looking suffix, not common file types.
+    for(const match of urlShadow.text.matchAll(/(?<![\p{L}\p{N}@._-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+(?:ee|fi|lv|ru|com|org|net|eu|edu|gov|io|uk|de|fr|se|no)(?![\p{L}\p{N}-])(?:\/[^\s<>"\u0000-\u001f]*)?/giu)) {
+      const value=trimURL(match[0]);
+      try{if(new URL('https://'+value).hostname)addURL(match.index,value);}catch{}
+    }
+    scan(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/g,'IP_ADDRESS',ipAddress);
+    scan(/(?<![\da-f:])(?:[\da-f]{0,4}:){2,7}[\da-f:.]{0,45}(?![\da-f:])/gi,'IP_ADDRESS',value=>ipAddress(value.replace(/\.$/,'')));
+    scan(/(?<!\d)[1-8]\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4}(?!\d)/g,'EE_PERSONAL_CODE',value=>{
+      const checks=personalCodeChecks(value);return checks.checksum&&checks.calendar?'checksum-and-calendar':'possible-identifier';
+    });
+    scan(ibanPattern,'IBAN_CODE',value=>validIban(value)?'checksum':'possible-identifier');
+    scan(/(?<![\p{L}\p{N}])\d{6}[+\-YXWVUABCDEF]\d{3}[0-9A-Z](?![\p{L}\p{N}])/giu,'FI_PERSONAL_CODE',value=>finnishPersonalCodeInfo(value)?'checksum-and-calendar':'possible-identifier');
+    scan(/(?<!\d)[2-6](?:[ -]?\d){12,18}(?![ -]?\d)/g,'CREDIT_CARD',(value,start)=>luhn(value)?'checksum':context('card',start,value.length)?'possible-identifier':false);
+    raw.push(...phoneCandidates(text,phoneCountry));
+    raw.push(...organizationCodeCandidates(text,organizationCodes));
+    scan(/\b\d{2,3}[ -]?[A-Z]{3}\b/g,'CAR_NUMBER',(value,start)=>!/(?:EUR|USD|EEK|GBP|PDF)$/.test(value)&&context('car',start,value.length)?'contextual-candidate':false);
+    scan(/\b[A-Z]{2}\d{7}\b/g,'EST_ID_DOC',(value,start)=>context('document',start,value.length)?'contextual-candidate':false);
+    scan(/\b0x[\da-f]{40}\b/gi,'CRYPTO',()=> 'address-shape-only');
+    scan(/\b(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[ac-hj-np-z02-9]{25,62})\b/g,'CRYPTO',()=> 'address-shape-only');
+    scan(/(?<![\d.])-?\d{1,2}\.\d{3,8}\s*[,;]\s*-?\d{1,3}\.\d{3,8}(?![\d.])/g,'GEO_COORDINATE',value=>{
+      const [lat,lon]=value.split(/[,;]/).map(Number);return Math.abs(lat)<=90&&Math.abs(lon)<=180?'coordinate-range':false;
+    });
+    const dms=/(\d{1,3})°[ \t]*(?:(\d{1,2})[′'][ \t]*)?(?:(\d{1,2}(?:\.\d+)?)[″"][ \t]*)?([NSEW])/gi;
+    scan(/\b\d{1,2}°[ \t]*(?:\d{1,2}[′'][ \t]*)?(?:\d{1,2}(?:\.\d+)?[″"][ \t]*)?[NS][ \t]*[,;]?[ \t]*\d{1,3}°[ \t]*(?:\d{1,2}[′'][ \t]*)?(?:\d{1,2}(?:\.\d+)?[″"][ \t]*)?[EW]\b/gi,'GEO_COORDINATE',value=>{
+      const parts=[...value.matchAll(dms)];
+      return parts.length===2&&parts.every((part,i)=>{
+        const degrees=Number(part[1]),minutes=Number(part[2]||0),seconds=Number(part[3]||0);
+        return minutes<60&&seconds<60&&degrees+minutes/60+seconds/3600<=(i===0?90:180);
+      })?'coordinate-range':false;
+    });
+    for(const term of denylist.slice(0,100)) {
+      if(typeof term!=='string'||!term.trim()||term.length>200)continue;
+      const escaped=term.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      scan(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`,'giu'),'DENYLIST_MATCH',()=> 'user-term');
+    }
+    // A single linear offset table, not Array.from(prefix) per match (quadratic
+    // on long documents). Never attach the sensitive surface string to results.
+    const offsets=new Uint32Array(text.length+1);let units=0,points=0;
+    for(const char of text){offsets[units]=points;units+=char.length;points++;}
+    offsets[units]=points;
+    return raw.map(({codepoint_offsets,...span})=>codepoint_offsets?span:({...span,start:offsets[span.start],end:offsets[span.end]}))
+      .sort((a,b)=>a.start-b.start||b.end-a.end||a.kind.localeCompare(b.kind));
+  }
+
+  function detectDateBearingNumbers(text,dates=[]) {
+    const fragments=new Map();
+    for(const item of dates)for(const value of [item.normalized,item.range_end,...(item.alternatives||[])]) {
+      const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)continue;
+      const [,year,month,day]=m;
+      for(const [encoding,part] of [['YYYYMMDD',year+month+day],['YYMMDD',year.slice(2)+month+day],['DDMMYYYY',day+month+year],['DDMMYY',day+month+year.slice(2)]]) {
+        if(!fragments.has(part))fragments.set(part,{matched_date:value,encoding});
+      }
+    }
+    const output=[],chars=Array.from(text),offsets=new Uint32Array(text.length+1);let units=0,points=0;
+    for(const char of chars){offsets[units]=points;units+=char.length;points++;}offsets[units]=points;
+    for(const match of text.matchAll(/(?<!\d)\d{8,40}(?!\d)/g)) {
+      let evidence=null;
+      for(const size of [8,6]) {
+        if(size===6&&match[0].length<9)continue;
+        for(let i=0;i<=match[0].length-size;i++)if(fragments.has(match[0].slice(i,i+size))){evidence=fragments.get(match[0].slice(i,i+size));break;}
+        if(evidence)break;
+      }
+      if(evidence)output.push({start:offsets[match.index],end:offsets[match.index+match[0].length],kind:'DATE_BEARING_NUMBER',
+        source:'recognised-date-fragment',validation:'possible-date-encoding',...evidence});
+    }
+    return output;
+  }
+
+  function maskSensitiveText(text,spans=detectSensitiveSpans(text)) {
+    const chars=Array.from(text),mask=new Uint8Array(chars.length);
+    for(const {start,end} of spans)mask.fill(1,start,end);
+    return chars.map((char,i)=>mask[i]&&/[\p{L}\p{N}]/u.test(char)?'x':char).join('');
+  }
+
+  function recognizeStructured(text,{dates=[],entities=[],...context}={}) {
+    return {
+      sensitive:[...detectSensitiveSpans(text,context),...detectDateBearingNumbers(text,dates)],
+      money:detectMoneySpans(text,{entities}),
+    };
+  }
+
+  return Object.freeze({recognizeStructured,detectMoneySpans,detectSensitiveSpans,detectDateBearingNumbers,
+    maskSensitiveText,luhn,validIban,personalCodeChecks,normalisePhone,countryForLanguage,
+    finnishPersonalCodeInfo,validFinnishBusinessCode});
+}

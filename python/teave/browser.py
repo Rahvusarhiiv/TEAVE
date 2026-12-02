@@ -19,6 +19,8 @@ from ._ner import EntitySpan, _LABELS
 from ._preprocess import join_wrapped_lines
 from ._browser_boundary import repair_subword_boundaries
 from ._dates.span_index import SpanIndex
+from ._dates.masking import date_month_mask_ranges as date_month_mask_ranges
+from ._dates.events import classify_date_cue as classify_date_cue
 
 
 def prepare_text(text: str, *, join_lines: bool = True) -> str:
@@ -33,14 +35,30 @@ def probe_language(text: str) -> tuple[tuple[str, float], ...]:
     return language_candidates(text)
 
 
+_XLM_EXPORT = ("paulpall/roberta-large-ner-onnx", "4b8518c5978c6178c2204d286c3a4016f1f84112")
+_ASSETS = {
+    "et": _XLM_EXPORT,
+    "lv": _XLM_EXPORT,
+    "fi": ("paulpall/finbert-ner-onnx", "1f878421a260466c4a630bc8fddc8e7657b8be69"),
+    "ru": ("paulpall/rapido-ner-entity-onnx", "47500b07d7b97097456b4bcdf83576af1de16354"),
+}
 _FOLDERS = {"et": "xlm-roberta-ner", "lv": "xlm-roberta-ner",
-            "fi": "finbert-ner", "ru": "rubert-multiconer"}
+            "fi": "finbert-ner", "ru": "rapido-ner"}
 
 
-def model_spec(language: Language) -> dict[str, str]:
+def model_spec(language: Language) -> dict[str, str | int]:
+    repo, commit = _ASSETS[language]
+    export = f"https://huggingface.co/{repo}/resolve/{commit}/"
+    if language == "ru":
+        # This is the Rapido browser/ONNX route, not the native PyTorch
+        # default. A data-only graph plus a trained CRF needs no remote code.
+        return {"id": _FOLDERS[language], "source": "pierre-tassel/rapido-ner-entity",
+                "revision": "f25efde00c476f568b4177da1ed1ad0a81189136",
+                "tokenizer": "sentencepiece", "decoder": "crf", "labels": 7, "asset_url": export}
     model = MODELS[language]
     return {"id": _FOLDERS[language], "source": model.repo, "revision": model.revision,
-            "tokenizer": "sentencepiece" if language in {"et", "lv"} else "wordpiece"}
+            "tokenizer": "wordpiece" if language == "fi" else "sentencepiece",
+            "decoder": "argmax", "asset_url": export}
 
 
 @lru_cache(maxsize=1)
@@ -48,7 +66,19 @@ def engine_source() -> str:
     """Return a self-contained ES module (no model weights or network imports)."""
     package = files("teave")
     return "\n".join(package.joinpath(name).read_text(encoding="utf-8")
-                     for name in ("_browser_spans.mjs", "_browser_engine.mjs"))
+                     for name in ("_browser_spans.mjs", "_browser_crf.mjs", "_browser_engine.mjs"))
+
+
+@lru_cache(maxsize=1)
+def structured_source() -> str:
+    """Return local browser rules for money, identifiers and date fragments.
+
+    The browser imports the module once and supplies its libphonenumber
+    parser. The rules preserve offsets in Unicode code points and make no
+    network requests, including when they use accepted organisation codes
+    or already recognised dates as context.
+    """
+    return files("teave").joinpath("_browser_structured.mjs").read_text(encoding="utf-8")
 
 
 @dataclass(frozen=True)
@@ -93,6 +123,8 @@ class BrowserAnalyzer:
                 )))
                 if reply.get("dtype") != "fp32" or reply.get("device") != backend:
                     raise ValueError("The TEAVE browser engine did not run FP32 on the requested device")
+                if spec["decoder"] == "crf" and reply.get("decoder") != "crf":
+                    raise ValueError("The TEAVE browser engine did not use Rapido's trained CRF")
                 return reply
 
             fallback = False
@@ -116,7 +148,8 @@ class BrowserAnalyzer:
                     raise ValueError("The TEAVE browser engine returned an invalid span")
                 spans.append(span)
             entities = tuple(sorted(spans, key=lambda span: (span.start, span.end, span.label)))
-            execution = {**reply, "model": f"{spec['source']} · FP32 ONNX", "model_id": spec["id"],
+            decoder_label = " + trained CRF" if spec["decoder"] == "crf" else ""
+            execution = {**reply, "model": f"{spec['source']} · FP32 ONNX{decoder_label}", "model_id": spec["id"],
                          "source_revision": spec["revision"], "fallback_reason": "WebGPU unavailable" if fallback else ""}
         if progress and "datetime" in selected:
             progress("Extracting dates", .86)

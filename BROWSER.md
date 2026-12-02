@@ -2,13 +2,26 @@
 
 TEAVE owns language and checkpoint selection, tokenization, inference,
 span decoding and the date/PII extractors. The browser engine runs FP32
-ONNX. It can fall back from WebGPU to WebAssembly, but never to int8 or
+ONNX. Russian uses Rapido's original trained CRF to decode the logits; the
+desktop default PyTorch model is unchanged. The browser can fall back from
+WebGPU to WebAssembly, but never to int8 or
 FP16. It does not make an inference API request or send out the document.
 
 ## Prepare models
 
-The pinned desktop checkpoints are distributed in their original format
-upstream. Convert them on a desktop with enough RAM and disk space:
+By default the browser engine fetches a pinned commit of each separate
+Hugging Face ONNX repository:
+
+| Languages | Browser export |
+| --- | --- |
+| Finnish | [FinBERT NER](https://huggingface.co/paulpall/finbert-ner-onnx) |
+| Russian | [Rapido NER + trained CRF](https://huggingface.co/paulpall/rapido-ner-entity-onnx) |
+| Estonian, Latvian | [XLM-RoBERTa Large NER](https://huggingface.co/paulpall/roberta-large-ner-onnx) (private pending [license clarification](https://huggingface.co/51la5/roberta-large-NER/discussions/2); anonymous NER unavailable) |
+
+Operators preparing a different approved host can export the FinBERT and
+XLM-RoBERTa checkpoints from their original format on a desktop with enough RAM
+and disk space. For Russian the exporter stages the pinned, preconverted
+Rapido graph and CRF, without executing upstream Python model code.
 
 ```sh
 python -m pip install 'TEAVE[ner]' onnx
@@ -19,7 +32,7 @@ python -m teave.browser_export ./teave-models --language fi
 
 The result contains the config, tokenizer, FP32 graph, external weights and
 checkpoint provenance per model directory. Download sizes are about 0.5 GB
-for Finnish, 0.7 GB for Russian and 2.24 GB for Estonian/Latvian. Browser
+for Finnish, 1.24 GB for Russian and 2.25 GB for Estonian/Latvian. Browser
 memory consumption can be considerably higher. These are deployment assets:
 host the original directory layout under a versioned, credential-free HTTPS
 URL. All files (including redirected responses) must allow cross-origin GETs
@@ -32,8 +45,10 @@ permission before publishing any checkpoint; the converter never uploads it.
    with `teave.browser.engine_source()` from that wheel.
 2. In a dedicated model worker, import the source with a module Blob URL.
    Call `createBrowserEngine(transformers, {modelBase, wasmPaths, emit})`.
-   Pass a browser build of Transformers.js (tested with 4.3.1), explicit ORT
-   runtime URLs, and the HTTPS model root. The browser requests the selected
+   Pass a browser build of Transformers.js (tested with 4.3.1) and explicit
+   ORT runtime URLs. To override the defaults, pass a credential-free HTTPS
+   `modelBase` with the original `finbert-ner`, `rapido-ner`, and
+   `xlm-roberta-ner` subdirectories. The browser requests the selected
    weights automatically; no user-supplied model files are accepted. For WASM threads, serve the app with
    cross-origin isolation; don't attempt to enable browser threads without it.
 3. Give `BrowserAnalyzer(infer)` an async bridge that accepts its JSON request
@@ -47,6 +62,23 @@ permission before publishing any checkpoint; the converter never uploads it.
    must adapt these when highlighting text. For an OCR workflow in which
    analysis uses repaired text, `pii_text` can preserve offsets in the
    original transcription.
+
+## Structured tags and date display hints
+
+`teave.browser.structured_source()` returns the optional model-free browser
+module. Import it the same way as the inference engine, then call
+`createStructuredAnalyzer(parsePhoneNumberFromString)` with a
+libphonenumber-compatible parser. Use
+`recognizeStructured(text, {dates, entities, phoneCountry, denylist, organizationCodes})`
+for monetary spans, OCR-repaired contacts, local identifiers, and possible
+date encodings in ticket numbers. These are review/masking candidates,
+not verified owners or identities. The module has no network access and uses
+Unicode code-point offsets into the original text.
+
+Use `classify_date_cue(text, span)` for the event label and source-clause cue,
+and `date_month_mask_ranges(span, language)` for value-bearing month offsets
+relative to the date mention. Keep rendering, record lookup, and linking
+the cue to people or places in the application.
 
 The application should display a clear error or offer an explicit dates/PII
 only mode if its FP32 model cannot load. Keep source lookup and evidence

@@ -8,10 +8,11 @@ This command writes local files only. It never uploads model weights.
 import argparse
 import json
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 from ._models import MODELS, prepare_model
-from .browser import model_spec
+from .browser import _ASSETS, model_spec
 
 
 CHUNK_BYTES=1_400_000_000  # Keep each data file below browser ArrayBuffer limits.
@@ -58,17 +59,41 @@ def package_graph(source,target):
     onnx.checker.check_model(str(target/'model.onnx'))
     return chunk+1 if handle else 0
 
+def fetch_rapido_bundle(target: Path, cache_dir: Path | None, *, local_only=False):
+    """Stage Rapido's verified data-only export, never run upstream model code."""
+    from huggingface_hub import hf_hub_download
+
+    repo, revision = _ASSETS["ru"]
+    filenames = ('config.json', 'tokenizer.json', 'tokenizer_config.json', 'crf.json',
+                 'provenance.json', 'LICENSE', 'README.md', 'onnx/model.onnx', 'onnx/model.onnx_data')
+    with TemporaryDirectory(prefix=".teave-export-", dir=target.parent) as temp:
+        stage = Path(temp) / "assets"
+        (stage / "onnx").mkdir(parents=True)
+        for filename in filenames:
+            path = hf_hub_download(repo, filename, revision=revision, cache_dir=cache_dir,
+                                   local_files_only=local_only, token=False, endpoint="https://huggingface.co")
+            copyfile(path, stage / filename)
+        spec = model_spec("ru")
+        provenance = json.loads((stage / "provenance.json").read_text(encoding="utf-8"))
+        if provenance != {"source_model": spec["source"], "source_revision": spec["revision"],
+                          "dtype": "fp32", "decoder": "crf"}:
+            raise ValueError("The Rapido ONNX export or decoder did not match the pinned model")
+        stage.rename(target)
 
 
 def export(language, output: Path, cache_dir: Path | None, *, local_only=False):
+    spec = model_spec(language)
+    folder = output / str(spec["id"])
+    if folder.exists():
+        raise FileExistsError(f"Refusing to overwrite {folder}; use a fresh output directory")
+    output.mkdir(parents=True, exist_ok=True)
+    if language == "ru":
+        fetch_rapido_bundle(folder, cache_dir, local_only=local_only)
+        return
     import torch
     from transformers import AutoModelForTokenClassification, AutoTokenizer
 
-    spec = model_spec(language)
     source = prepare_model(MODELS[language], cache_dir, local_files_only=local_only)
-    folder = output / spec["id"]
-    if folder.exists():
-        raise FileExistsError(f"Refusing to overwrite {folder}; use a fresh output directory")
     torch.set_num_threads(2)
     tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True, trust_remote_code=False)
     model = AutoModelForTokenClassification.from_pretrained(
@@ -89,7 +114,6 @@ def export(language, output: Path, cache_dir: Path | None, *, local_only=False):
     names = ["input_ids", "attention_mask"]
     if spec["tokenizer"] == "wordpiece":
         names.append("token_type_ids")
-    output.mkdir(parents=True, exist_ok=True)
     # Stage beside the target, so a failed multi-GB conversion leaves no partial
     # published model folder and never removes user-managed files.
     with TemporaryDirectory(prefix=".teave-export-", dir=output) as temp:

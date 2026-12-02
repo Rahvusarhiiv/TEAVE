@@ -1,17 +1,21 @@
 // This module is delivered by the TEAVE wheel. The host supplies the browser
 // Transformers.js runtime, not predictions or a language/model table.
 export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{}} = {}) {
-  const {env, AutoTokenizer, AutoModelForTokenClassification} = runtime;
-  if (!modelBase) throw new Error('No TEAVE FP32 model host is configured.');
-  const base = new URL(modelBase);
+  const {env, AutoTokenizer, AutoModelForTokenClassification, PreTrainedModel} = runtime;
   const loopback = ['localhost','127.0.0.1'];
-  const localPreview = base.protocol==='http:' && loopback.includes(base.hostname)
-    && loopback.includes(globalThis.location?.hostname);
-  if (base.username || base.password || base.search || base.hash ||
-      (base.protocol!=='https:' && !localPreview)) {
-    throw new Error('TEAVE needs a credential-free HTTPS model host.');
+  function checkedBase(value) {
+    const base = new URL(value);
+    const localPreview = base.protocol==='http:' && loopback.includes(base.hostname)
+      && loopback.includes(globalThis.location?.hostname);
+    if (base.username || base.password || base.search || base.hash ||
+        (base.protocol!=='https:' && !localPreview)) {
+      throw new Error('TEAVE needs a credential-free HTTPS model host.');
+    }
+    if (!base.pathname.endsWith('/')) base.pathname += '/';
+    return base;
   }
-  if (!base.pathname.endsWith('/')) base.pathname += '/';
+  const override=modelBase ? checkedBase(modelBase) : null;
+  let activeBase, activeId;
   const prefix='/__teave_models__/';
   env.allowLocalModels=true;
   env.allowRemoteModels=false;
@@ -24,20 +28,20 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
     if (url.origin!==globalThis.location.origin || !url.pathname.startsWith(prefix)) {
       throw new Error('Unexpected TEAVE model asset request');
     }
-    const relative=url.pathname.slice(prefix.length);
-    if (!/^[\w-]+\/(?:[\w.-]+\.json|onnx\/model\.onnx(?:_data(?:_\d+)?)?)$/.test(relative)) {
+    const match=/^([\w-]+)\/([\w.-]+\.json|onnx\/model\.onnx(?:_data(?:_\d+)?)?)$/.exec(url.pathname.slice(prefix.length));
+    if (!match || match[1]!==activeId || !activeBase) {
       throw new Error('Invalid FP32 model asset');
     }
-    return fetch(new URL(relative,base),{method:'GET',credentials:'omit',referrerPolicy:'no-referrer',signal:options?.signal});
+    return fetch(new URL(match[2],activeBase),{method:'GET',credentials:'omit',referrerPolicy:'no-referrer',signal:options?.signal});
   };
   const wasm=env.backends.onnx.wasm;
   wasm.wasmPaths=wasmPaths;
   wasm.proxy=false;
   wasm.initTimeout=30000;
-  let model, tokenizer, key, threadCount;
+  let model, tokenizer, key, crf, threadCount;
   const dispose=async()=>{
     const previous=model;
-    model=tokenizer=key=null;
+    model=tokenizer=key=crf=null;
     if(previous)await previous.dispose();
   };
 
@@ -49,13 +53,19 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
     if (key!==wanted) await dispose();
     const started=performance.now();
     if (!model) {
+      activeId=spec.id;
+      activeBase=override ? new URL(`${spec.id}/`,override) : checkedBase(spec.asset_url);
       emit(`Loading ${spec.source} · FP32`,.16);
       let response;
       try { response=await env.fetch(`${prefix}${spec.id}/provenance.json`,{signal:AbortSignal.timeout(15000)}); }
       catch { throw new Error('TEAVE could not read the FP32 model host. Check the connection and the host’s CORS policy.'); }
+      if (response.status===401 || response.status===403) {
+        throw new Error(`The FP32 model for ${spec.source} is not publicly accessible (HTTP ${response.status}).`);
+      }
       if (!response.ok) throw new Error(`The FP32 model host did not serve ${spec.id} (HTTP ${response.status}).`);
       const provenance=await response.json();
-      if (provenance.dtype!=='fp32'||provenance.source_model!==spec.source||provenance.source_revision!==spec.revision) {
+      if (provenance.dtype!=='fp32'||provenance.source_model!==spec.source||provenance.source_revision!==spec.revision ||
+          (spec.decoder==='crf'&&provenance.decoder!=='crf')) {
         throw new Error(`Expected the TEAVE FP32 export of ${spec.source} at ${spec.revision}.`);
       }
       // ORT sets the thread count on first initialization; a host must create
@@ -63,7 +73,14 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
       threadCount??=globalThis.crossOriginIsolated ? threads : 1;
       wasm.numThreads=threadCount;
       tokenizer=await AutoTokenizer.from_pretrained(spec.id);
-      model=await AutoModelForTokenClassification.from_pretrained(spec.id,{
+      const Model=spec.decoder==='crf' ? PreTrainedModel : AutoModelForTokenClassification;
+      if (spec.decoder==='crf') {
+        const response=await env.fetch(`${prefix}${spec.id}/crf.json`,{signal:AbortSignal.timeout(15000)});
+        if (!response.ok) throw new Error(`The trained Rapido CRF could not be loaded (HTTP ${response.status}).`);
+        crf=await response.json();
+        checkCRF(crf,spec.labels);
+      }
+      model=await Model.from_pretrained(spec.id,{
         device,dtype:'fp32',progress_callback:info=>{
           if(info.status==='progress')emit(`Loading ${spec.source} · FP32 · ${Math.round(info.progress||0)}%`,.16+(info.progress||0)*.0024);
         },
@@ -96,12 +113,15 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
         output=await model(input);
         const {data,dims}=output.logits, width=dims.at(-1), labels=model.config.id2label;
         if(dims.length!==3||dims[0]!==1||dims[1]!==pieces.length)throw new Error('Tokenizer and model output lengths differ');
-        const predictions=pieces.map((_,index)=>{
-          const row=data.subarray(index*width,(index+1)*width);
+        const rows=pieces.map((_,index)=>data.subarray(index*width,(index+1)*width));
+        if(crf&&width!==spec.labels)throw new Error('Rapido logits do not match the trained CRF');
+        const path=crf ? decodeCRF(rows,crf) : null;
+        const predictions=rows.map((row,index)=>{
           let winner=0;
           for(let i=1;i<width;i++)if(row[i]>row[winner])winner=i;
-          const score=1/row.reduce((sum,value)=>sum+Math.exp(value-row[winner]),0);
-          return {entity:labels[winner],index,score};
+          const label=path?.[index]??winner;
+          const score=Math.exp(row[label]-row[winner])/row.reduce((sum,value)=>sum+Math.exp(value-row[winner]),0);
+          return {entity:labels[label],index,score};
         });
         for(const span of entitySpans(chunk,predictions,offsets,start)){
           const identity=`${span.start}:${span.end}:${span.label}`;
@@ -118,7 +138,7 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
     }
     return {entities:codepointSpans(text,[...unique.values()]),load_ms:Math.round(inferStarted-started),
       inference_ms:Math.round(performance.now()-inferStarted),chunks,device,dtype:'fp32',
-      threads:threadCount,cross_origin_isolated:Boolean(globalThis.crossOriginIsolated)};
+      threads:threadCount,decoder:crf?'crf':'argmax',cross_origin_isolated:Boolean(globalThis.crossOriginIsolated)};
   }
 
   return {infer,dispose};

@@ -68,6 +68,14 @@ selected model folder must contain `config.json`, `tokenizer.json`, and
    analysis uses repaired text, `pii_text` can preserve offsets in the
    original transcription.
 
+The universal PyPI wheel bundles an optional Rust/Wasm accelerator for
+`BrowserAnalyzer`. It loads locally, once per Pyodide worker on demand, and
+uses the same date candidate index and core PII scanner as native Rust.
+It is separate from ONNX inference, imports no browser APIs, and does not
+need cross-origin isolation. If it is absent or blocked, TEAVE uses Python.
+Pass `accelerate=False` to compare results or explicitly use Python;
+`BrowserAnalysis.accelerated_tasks` reports use of the Wasm kernels.
+
 ## Structured tags and date display hints
 
 `teave.browser.structured_source()` returns the optional model-free browser
@@ -79,6 +87,10 @@ for monetary spans, OCR-repaired contacts, local identifiers, and possible
 date encodings in ticket numbers. These are review/masking candidates,
 not verified owners or identities. The module has no network access and uses
 Unicode code-point offsets into the original text.
+
+The Rust/Wasm PII scanner does not replace these richer browser-specific
+rules. A frontend that already uses `structured_source()` should keep using
+it for those tasks rather than calling both scanners for the same purpose.
 
 Use `classify_date_cue(text, span)` for the event label and source-clause cue,
 and `date_month_mask_ranges(span, language)` for value-bearing month offsets

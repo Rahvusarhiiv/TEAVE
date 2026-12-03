@@ -1,9 +1,11 @@
 # Release TEAVE
 
-Pull requests and merges to main test an sdist, a universal wheel, and platform wheels. A **version
-tag on a commit already in main** runs the same checks, then publishes those
-artifacts; ordinary pushes do not publish. PyPI versions are immutable, so
-automatically uploading the same version on every commit would fail.
+Pull requests test an sdist, a universal wheel, and platform wheels; only
+the latest run for a given PR is kept running. Merging does not trigger a
+third build. A **version tag on a commit already in main** builds and tests
+the exact tagged revision, then publishes those artifacts. Creating a GitHub
+Release for an existing tag does not trigger another run. Use the manual
+workflow dispatch for validation without publishing (run it on a branch).
 
 ## One-time setup (repository and PyPI maintainers)
 
@@ -39,7 +41,9 @@ repository code. Artifacts are produced and tested by separate read-only jobs.
 Native wheels target standard CPython (stable ABI starting at 3.10): Linux
 x86-64/ARM64 (glibc 2.28+), macOS Intel/Apple Silicon, and Windows x64. The
 universal `py3-none-any` wheel uses the same version and project metadata and
-doesn't contain the extension. The optional PyTorch and ONNX backends depend
+doesn't contain the CPython extension. The released universal wheel includes
+a browser-only Wasm data file. This is optional at runtime and building
+the fallback alone does not require Rust. The optional PyTorch and ONNX backends depend
 on their runtime wheel availability.
 
 To build just the fallback on a build host with Python 3.11+:
@@ -48,6 +52,15 @@ To build just the fallback on a build host with Python 3.11+:
 python -m pip install build tomli-w twine
 python tools/build_pure_wheel.py --outdir dist
 python -m twine check --strict dist/*-py3-none-any.whl
+```
+
+To match the published browser-ready universal wheel, also build the optional
+asset and pass it to the same script:
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo rustc --release --locked --target wasm32-unknown-unknown -- -C strip=symbols
+python tools/build_pure_wheel.py --outdir dist --wasm target/wasm32-unknown-unknown/release/_native.wasm
 ```
 
 Local checks with Rust and CPython installed:

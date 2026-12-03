@@ -14,11 +14,13 @@ class _ShadowText:
 
     original: str
     text: str
-    origins: tuple[tuple[int, int], ...]
+    origins: tuple[tuple[int, int], ...] | None = None
 
     def source_span(self, start: int, end: int) -> tuple[int, int]:
         if start >= end:
             raise ValueError("A historical date candidate cannot be empty")
+        if self.origins is None:
+            return start, end
         return self.origins[start][0], self.origins[end - 1][1]
 
 
@@ -289,8 +291,8 @@ _TOKEN_RE = re.compile(r"[^\W\d_]+|\d+", flags=re.UNICODE)
 _CLOCK_MINUTE_SUFFIX = re.compile(r"[ \t]*:[ \t]*[0-5]\d(?!\d)")
 
 
-def _shadow_text(text: str, language: str) -> _ShadowText:
-    replacements = {
+_SHADOW_TRANSLATIONS = {
+    lang: str.maketrans(values) for lang, values in {
         "et": {
             "$": "s",
             "w": "v",
@@ -317,40 +319,27 @@ def _shadow_text(text: str, language: str) -> _ShadowText:
             "$": "s",
             "ė": "e",
         },
-    }[language]
+    }.items()
+}
+_DIGIT_OCR = {"lv": ("OolI|BZ", "0011182"), "et": ("OolI|BZбt", "001118267")}
+_DIGIT_OCR_RULES = {
+    lang: (re.compile(rf"(?<![\w|])(?=[0-9{letters}]*[0-9])[0-9{letters}]+(?![\w|])"),
+           str.maketrans(letters, digits))
+    for lang, (letters, digits) in _DIGIT_OCR.items()
+}
 
-    characters: list[str] = []
-    origins: list[tuple[int, int]] = []
-    for index, character in enumerate(text):
-        replacement = replacements.get(character, character)
-        for normalized_character in replacement:
-            characters.append(normalized_character)
-            origins.append((index, index + 1))
 
-    normalized = "".join(characters)
-    digit_ocr = {
-        "O": "0",
-        "o": "0",
-        "l": "1",
-        "I": "1",
-        "|": "1",
-        "B": "8",
-        "Z": "2",
-    }
-    if language == "et":
-        digit_ocr.update({"б": "6", "t": "7"})
-
-    mutable = list(normalized)
-    for match in re.finditer(r"[\w|]+", normalized, flags=re.UNICODE):
-        token = match.group(0)
-        if not any(character in "0123456789" for character in token):
-            continue
-        if not all(character in "0123456789" or character in digit_ocr for character in token):
-            continue
-        for position in range(match.start(), match.end()):
-            mutable[position] = digit_ocr.get(mutable[position], mutable[position])
-
-    return _ShadowText(text, "".join(mutable), tuple(origins))
+def _shadow_text(text: str, language: str) -> _ShadowText:
+    translation = _SHADOW_TRANSLATIONS[language]
+    normalized = text.translate(translation)
+    pattern, digits = _DIGIT_OCR_RULES[language]
+    normalized = pattern.sub(lambda match: match[0].translate(digits), normalized)
+    origins = None
+    if len(normalized) != len(text):
+        # Latvian ĳ/Ĳ expand to two characters. All other rewrites are 1:1.
+        origins = tuple((index, index + 1) for index, char in enumerate(text)
+                        for _ in range(2 if char in "ĳĲ" else 1))
+    return _ShadowText(text, normalized, origins)
 
 
 def _expanded_year(value: int) -> int | None:
@@ -454,8 +443,17 @@ def _tokens(view: _ShadowText) -> list[_Token]:
     return [_Token(match.group(0), match.start(), match.end()) for match in _TOKEN_RE.finditer(view.text)]
 
 
+_MONTH_PREFIXES = {
+    lang: (*(ET_FOLK_MONTHS if lang == "et" else ()),
+           *(variant for variants in months.values() for variant in variants))
+    for lang, months in MONTH_VARIANTS.items()
+}
+
+
 def _month_number(token: str, language: str) -> int | None:
     lowered = token.casefold()
+    if not lowered.startswith(_MONTH_PREFIXES[language]):
+        return None
     if language == "et":
         for root, month in ET_FOLK_MONTHS.items():
             if lowered.startswith(root):

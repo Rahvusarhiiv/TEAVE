@@ -3,7 +3,10 @@
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib.metadata import version
-from typing import Iterable, Literal, Sequence
+from typing import TYPE_CHECKING, Iterable, Literal, Sequence
+
+if TYPE_CHECKING:
+    from concurrent.futures import ProcessPoolExecutor
 
 from ._dates.dates import extract_dates as _extract_dates
 from ._dates.schemas import DateSpan
@@ -69,11 +72,22 @@ class Analyzer:
         return self._combine(text, lang, selected, pii)
 
     def analyze_many(self, texts: Iterable[str], language: str | None = None, *,
-                     tasks: Iterable[Task] | None = None) -> list[Analysis]:
-        """Analyze a bounded batch in input order; with no language, detect per document."""
+                     tasks: Iterable[Task] | None = None,
+                     process_pool: "ProcessPoolExecutor | None" = None) -> list[Analysis]:
+        """Analyze a bounded batch in order; an optional server pool runs dates and PII in parallel.
+
+        Reuse a caller-owned process pool across batches. NER is not supported
+        on this path: keep the model in the caller's inference runtime instead.
+        """
         selected = self._tasks(tasks)
         if isinstance(texts, str):
             raise TypeError("Pass an iterable of documents, not a single str")
+        if process_pool is not None:
+            if "ner" in selected:
+                raise ValueError("Process-pool batches support datetime and PII, not NER")
+            from itertools import repeat
+
+            return list(process_pool.map(_analyze_document, texts, repeat(language), repeat(selected)))
         docs = list(texts)
         languages = [resolve_language(text, language) for text in docs]
         if not docs:
@@ -87,3 +101,7 @@ class Analyzer:
         entities = recognize_entities(text, lang, backend=self.ner) if "ner" in tasks else ()
         dates = recognize_datetimes(text, lang, entities=entities) if "datetime" in tasks else ()
         return Analysis(lang, dates, pii, entities)
+
+
+def _analyze_document(text: str, language: str | None, tasks: frozenset[Task]) -> Analysis:
+    return Analyzer(workers=1).analyze(text, language, tasks=tasks)

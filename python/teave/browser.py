@@ -12,7 +12,10 @@ import math
 import re
 from typing import Awaitable, Callable, Iterable
 
-from . import Analysis, Analyzer, Task, recognize_pii
+from . import Analysis, Task, recognize_pii
+from ._browser_accelerator import browser_accelerator
+from ._dates.dates import extract_dates
+from ._pii import _result as finish_pii
 from ._language import Language, language_candidates, resolve_language
 from ._models import MODELS, RAPIDO_ONNX
 from ._ner import EntitySpan, _LABELS
@@ -90,6 +93,7 @@ def structured_source() -> str:
 class BrowserAnalysis:
     analysis: Analysis
     inference: dict | None = None
+    accelerated_tasks: tuple[str, ...] = ()
 
 
 class BrowserAnalyzer:
@@ -98,11 +102,13 @@ class BrowserAnalyzer:
     `infer` is the async JS transport for this package's `engine_source()`.
     Its JSON request contains text for the local worker only. The engine
     fetches weights, never sends text to a model host, and returns code-point
-    spans for the same document. No inference backend is used for dates/PII.
+    spans for the same document. Dates and PII do not use the inference engine.
     """
 
-    def __init__(self, infer: Callable[[str], Awaitable[str]] | None = None):
+    def __init__(self, infer: Callable[[str], Awaitable[str]] | None = None, *,
+                 accelerate: bool = True):
         self._infer = infer
+        self._accelerate = accelerate
 
     async def analyze(self, text: str, language: str | None = None, *,
                       tasks: Iterable[Task] = ("ner", "datetime", "pii"),
@@ -158,7 +164,21 @@ class BrowserAnalyzer:
                          "source_revision": spec["revision"], "fallback_reason": "WebGPU unavailable" if fallback else ""}
         if progress and "datetime" in selected:
             progress("Extracting dates", .86)
-        dates = Analyzer(workers=1).analyze(text, lang, tasks=selected & {"datetime"}).dates
+        pii_source = text if pii_text is None else pii_text
+        accelerated = []
+        length = max(len(text) if "datetime" in selected else 0,
+                     len(pii_source) if "pii" in selected else 0)
+        accelerator = await browser_accelerator(length) if self._accelerate else None
+        dates = ()
+        if "datetime" in selected:
+            offsets = None
+            if accelerator:
+                try:
+                    offsets = accelerator.digit_starts(text)
+                    accelerated.append("datetime")
+                except Exception:
+                    pass  # Encoding limitations, Wasm trap or memory pressure.
+            dates = tuple(extract_dates(text, lang, digit_starts=offsets))
         if entities:
             if progress:
                 progress("Repairing model spans", .87)
@@ -168,5 +188,15 @@ class BrowserAnalyzer:
             if "datetime" in selected:
                 dates = add_biographical_dates(text, dates, entities)
         # A caller may retain the original OCR transcription in its editor.
-        pii = recognize_pii(text if pii_text is None else pii_text, lang) if "pii" in selected else ()
-        return BrowserAnalysis(Analysis(lang, dates, pii, entities), execution)
+        pii = ()
+        if "pii" in selected:
+            raw = None
+            if accelerator:
+                try:
+                    raw = accelerator.pii(pii_source)
+                    accelerated.append("pii")
+                except Exception:
+                    # Encoding limitations, Wasm trap or memory pressure.
+                    pass
+            pii = finish_pii(pii_source, lang, raw) if raw is not None else recognize_pii(pii_source, lang)
+        return BrowserAnalysis(Analysis(lang, dates, pii, entities), execution, tuple(accelerated))

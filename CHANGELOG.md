@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.1.7 (unreleased)
+## 0.1.8 (unreleased)
+
+- Reuse an index of numeric candidate positions across date grammars and
+  reduce historical OCR normalization work while retaining source offsets.
+- Share the Rust date index and core PII scanner with Pyodide through an
+  optional Wasm asset. Keep the universal Python fallback.
+- Allow server callers to supply a reusable process pool for date and PII batches.
+- Validate pull requests and release tags without rebuilding again on merge.
+
+## 0.1.7
 
 - Recognize Russian decade and year ranges and times following dates.
 - Restore Estonian archival month inflections, common OCR variants, shared

@@ -6,7 +6,7 @@ Latvian (`lv`) and Russian (`ru`). It is an alpha release for Python 3.10+.
 
 | Install | Includes |
 | --- | --- |
-| `pip install TEAVE` | Date and PII recognition. Platform wheels accelerate PII scanning with Rust; a pure-Python wheel works without a compiler. |
+| `pip install TEAVE` | Date and PII recognition. Platform wheels use Rust for PII scanning and date candidate indexing; the universal wheel works without a compiler or native extension. |
 | `pip install 'TEAVE[ner]'` | All default desktop named entity recognition (NER) models. |
 | `pip install 'TEAVE[onnx]'` | Russian NER or trusted local ONNX models, without PyTorch. |
 
@@ -19,7 +19,7 @@ noted; when omitted, it is detected locally from the text.
 | --- | --- |
 | `Analyzer(ner=None, workers=None)` | Configure document analysis and the worker limit for native batch PII scanning. Supply a custom NER backend if needed. |
 | `Analyzer.analyze(text, language=None, *, tasks=None)` | Return an `Analysis` for one document. Tasks are `datetime`, `pii`, and `ner`. Dates and PII run by default; NER also runs by default when a backend is supplied. |
-| `Analyzer.analyze_many(texts, language=None, *, tasks=None)` | Analyse a batch, preserving input order and detecting language per document when not specified. |
+| `Analyzer.analyze_many(texts, language=None, *, tasks=None, process_pool=None)` | Analyse a batch in input order. On a server, pass a reusable `ProcessPoolExecutor` to parallelise date and PII recognition, but not NER. |
 | `detect_language(text, *, min_confidence=0.75)` | Return a supported language code or raise `LanguageError`. Set the language explicitly for short, mixed or OCR-damaged text. |
 | `recognize_datetimes(text, language=None, *, entities=())` | Return `DateSpan` results for dates, partial dates, ranges, and supported clocks attached to a date. Pass recognised person spans to detect adjacent parenthesized birth years and lifespans. |
 | `recognize_pii(text, language=None)` | Return `PIISpan` candidates for email, explicit HTTP(S)/WWW URLs, IPs, phone numbers, supported personal IDs and bank/card numbers. |
@@ -44,6 +44,9 @@ noted; when omitted, it is detected locally from the text.
 | `LanguageError` | Raised when a language is unsupported or detection is uncertain. |
 | `PII_BACKEND` | `"rust"` or `"python"`, depending on the installed wheel. |
 | `__version__` | Installed TEAVE version. |
+
+See [the performance report](https://github.com/Rahvusarhiiv/TEAVE/blob/main/PERFORMANCE.md)
+for benchmarks and configuration for batch processing and browser extraction.
 
 Results use **half-open Unicode code point offsets** (`text[start:end]`), not
 UTF-8 bytes or JavaScript UTF-16 indices. Candidates and redacted results
@@ -72,9 +75,9 @@ and [TeXplorer](https://huggingface.co/spaces/Rahvusarhiiv/ArchXAI_TeXplorer_Dem
 
 | Function, class or method | Purpose |
 | --- | --- |
-| `BrowserAnalyzer(infer=None)` | Configure local browser extraction and an optional async JSON bridge to the inference worker. |
+| `BrowserAnalyzer(infer=None, *, accelerate=True)` | Configure local browser extraction and an optional async JSON bridge to the inference worker. Pure-Python extraction remains available when the bundled Wasm accelerator cannot load. |
 | `await BrowserAnalyzer.analyze(text, language=None, ...)` | Run selected extraction tasks with browser model selection and optional GPU-to-CPU fallback. Returns a `BrowserAnalysis`. |
-| `BrowserAnalysis` | Wraps `Analysis` and optional inference details. |
+| `BrowserAnalysis` | Wraps `Analysis`, optional inference details, and the tasks that actually used the Rust/Wasm accelerator. |
 | `prepare_text(text, *, join_lines=True)` | Prepare text for the browser; optionally repair wrapped lines. Offsets from later analysis refer to the prepared text. |
 | `probe_language(text)` | Return local language candidates and confidences, including unsupported languages. |
 | `model_spec(language)` | Return the pinned browser model and decoder configuration. |

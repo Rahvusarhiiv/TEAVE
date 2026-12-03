@@ -20,6 +20,7 @@ class _Model:
     config: _Artifact
     tokenizer: _Artifact
     weights: _Artifact
+    extra_artifacts: tuple[_Artifact, ...] = ()
 
 
 _XLM = _Model(
@@ -34,13 +35,17 @@ _FIN = _Model(
     _Artifact("tokenizer.json", 1217558, "a4b4dc19b2102e06cf61168725220f3cbf8b758f"),
     _Artifact("pytorch_model.bin", 495859501, "5943ca1bb7761d14faebd641001c4f50fa2b54e81c8d8dec4f32ba7a1f701c5b"),
 )
-_RU = _Model(
-    "bond005/rubert-multiconer", "a2d9e6ec20dcc85ef31b00583a3221a95a616a45",
-    _Artifact("config.json", 1352, "5147a60bff487587519d020f55d12d6fbfa47edd"),
-    _Artifact("tokenizer.json", 3573554, "ddf79238d982fd48d03f6390b7fd7bc412483dd8"),
-    _Artifact("model.safetensors", 709114740, "1ddc658fe238b7eacde01b9d518174b533cfec9a5107935dbe276feaeafabf66"),
+RAPIDO_ONNX = _Model(
+    "paulpall/rapido-ner-entity-onnx", "47500b07d7b97097456b4bcdf83576af1de16354",
+    _Artifact("config.json", 916, "861d4871186ef26468664924a77b0537e192dbd4"),
+    _Artifact("tokenizer.json", 17082734, "3a56def25aa40facc030ea8b0b87f3688e4b3c39eb8b45d5702b3a1300fe2a20"),
+    _Artifact("onnx/model.onnx", 4628649, "ccbf3c356d2e164e967314608af8fc0d3d1d0ba0c1b4dd124e287eb5bf47619d"),
+    (
+        _Artifact("onnx/model.onnx_data", 1221494812, "d19c6a5f5fac73cc37fa4eae0188bf5803e98f3b747f7e4ce7e6c4aee89e38d1"),
+        _Artifact("crf.json", 1674, "f8088b35d17fe39a474f74cd7359e9c524791a83"),
+    ),
 )
-MODELS = {"et": _XLM, "fi": _FIN, "lv": _XLM, "ru": _RU}
+MODELS = {"et": _XLM, "fi": _FIN, "lv": _XLM, "ru": RAPIDO_ONNX}
 
 
 @lru_cache(maxsize=24)
@@ -60,15 +65,16 @@ def _verify(path: Path, size: int, modified_ns: int, expected: _Artifact) -> Non
 
 
 def prepare_model(spec: _Model, cache_dir: Path | None, *, local_files_only: bool) -> Path:
-    """Fetch only the three data artifacts from one pinned public checkpoint."""
+    """Fetch and verify only the required data files from one pinned snapshot."""
     try:
         from huggingface_hub import hf_hub_download
         from huggingface_hub.errors import LocalEntryNotFoundError
     except ImportError as exc:
-        raise ImportError("Install TEAVE[ner] to prepare the default FP32 models.") from exc
+        extra = "onnx" if spec.weights.filename.endswith(".onnx") else "ner"
+        raise ImportError(f"Install TEAVE[{extra}] to prepare this FP32 model.") from exc
 
     snapshot = None
-    for artifact in (spec.config, spec.tokenizer, spec.weights):
+    for artifact in (spec.config, spec.tokenizer, spec.weights, *spec.extra_artifacts):
         try:
             path = Path(hf_hub_download(
                 spec.repo, artifact.filename, revision=spec.revision, cache_dir=cache_dir,
@@ -80,8 +86,9 @@ def prepare_model(spec: _Model, cache_dir: Path | None, *, local_files_only: boo
             raise
         stat = path.stat()
         _verify(path, stat.st_size, stat.st_mtime_ns, artifact)
-        if snapshot is not None and snapshot != path.parent:
+        root = path.parents[len(Path(artifact.filename).parts)-1]
+        if snapshot is not None and snapshot != root:
             raise ValueError("Pinned model files must belong to one local snapshot")
-        snapshot = path.parent
+        snapshot = root
     assert snapshot is not None
     return snapshot

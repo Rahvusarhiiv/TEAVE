@@ -5,7 +5,7 @@ from teave._ner import EntitySpan
 
 
 @pytest.mark.parametrize(('text', 'expected'), [
-    ('Mainoris aasta-\ntel 1986 kuni 1991 ning', [('1986', '1991', None)]),
+    ('aasta-\ntel 1986 kuni 1991 ning', [('1986', '1991', None)]),
     ('Töötas aastatel 1986 kuni 1991.', [('1986', '1991', None)]),
     ('(18.–22. detsember 1839)', [('1839-12-18', '1839-12-22', None)]),
     ('19., 21. ja 26. oktoober.', [('--10-19', None, None), ('--10-21', None, None), ('--10-26', None, None)]),

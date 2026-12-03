@@ -153,7 +153,7 @@ class _WindowedNER:
 
 
 class TransformerNER(_WindowedNER):
-    """Download a pinned original checkpoint and run full-precision PyTorch locally."""
+    """Fetch pinned models and run FP32 locally (PyTorch, or ONNX for Russian)."""
 
     def __init__(self, *, cache_dir: str | Path | None = None, local_files_only: bool = False,
                  batch_size: int = 4, window_tokens: int = 512, stride: int = 64) -> None:
@@ -171,6 +171,8 @@ class TransformerNER(_WindowedNER):
 
     def _load(self, key: _Model | str) -> _Runtime:
         assert isinstance(key, _Model)
+        if key.weights.filename.endswith(".onnx"):
+            return self._load_rapido(key)
         try:
             import numpy as np
             import torch
@@ -197,6 +199,11 @@ class TransformerNER(_WindowedNER):
         return _Runtime(np, self._tokenizer(folder), model.config.id2label,
                         model.config.pad_token_id or 0, self.batch_size, inputs, infer)
 
+    def _load_rapido(self, key: _Model) -> _Runtime:
+        np, ort = _onnx_dependencies()
+        folder = _prepare_model(key, self.cache_dir, local_files_only=self.local_files_only)
+        return _load_onnx(self, folder, np, ort, threads=default_workers(), require_crf=True)
+
 
 class OnnxNER(_WindowedNER):
     """Run caller-provided, full-precision local ONNX models without downloads."""
@@ -214,36 +221,45 @@ class OnnxNER(_WindowedNER):
 
     def _load(self, key: _Model | str) -> _Runtime:
         assert isinstance(key, str)
-        try:
-            import numpy as np
-            import onnxruntime as ort
-        except ImportError as exc:
-            raise ImportError("Install TEAVE[onnx] to use the local ONNX backend.") from exc
-        folder = self.root / key
-        model = folder / "onnx/model.onnx"
-        if not model.is_file():
-            raise FileNotFoundError(f"Expected a local full-precision ONNX model: {model}")
-        config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
-        crf_path = folder / "crf.json"
-        crf = json.loads(crf_path.read_text(encoding="utf-8")) if crf_path.is_file() else None
-        if key == "rapido-ner" and crf is None:
-            raise FileNotFoundError(f"Expected trained Rapido CRF scores: {crf_path}")
-        options = ort.SessionOptions()
-        options.intra_op_num_threads, options.inter_op_num_threads = self.threads, 1
-        session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
-        inputs = session.get_inputs()
-        names = tuple(inp.name for inp in inputs)
-        batch_size = 1 if any(isinstance(inp.shape[0], int) for inp in inputs) else self.batch_size
-        outputs = session.get_outputs()
-        output = next((out.name for out in outputs if out.name in {"logits", "emissions"}), outputs[0].name)
+        np, ort = _onnx_dependencies()
+        return _load_onnx(self, self.root / key, np, ort, threads=self.threads, require_crf=key == "rapido-ner")
 
-        def infer(feed: dict[str, list[list[int]]]) -> Any:
-            arrays = {inp.name: np.asarray(feed[inp.name], dtype=np.int32 if inp.type == "tensor(int32)" else np.int64)
-                      for inp in inputs}
-            return session.run([output], arrays)[0]
 
-        return _Runtime(np, self._tokenizer(folder), {int(k): v for k, v in config["id2label"].items()},
-                        config.get("pad_token_id", 1 if key == "rapido-ner" else 0), batch_size, names, infer, crf)
+def _onnx_dependencies() -> tuple[Any, Any]:
+    try:
+        import numpy as np
+        import onnxruntime as ort
+    except ImportError as exc:
+        raise ImportError("Install TEAVE[onnx] to run FP32 ONNX models.") from exc
+    return np, ort
+
+
+def _load_onnx(backend: _WindowedNER, folder: Path, np: Any, ort: Any, *, threads: int,
+               require_crf: bool) -> _Runtime:
+    model = folder / "onnx/model.onnx"
+    if not model.is_file():
+        raise FileNotFoundError(f"Expected a local full-precision ONNX model: {model}")
+    config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+    crf_path = folder / "crf.json"
+    crf = json.loads(crf_path.read_text(encoding="utf-8")) if crf_path.is_file() else None
+    if require_crf and crf is None:
+        raise FileNotFoundError(f"Expected trained Rapido CRF scores: {crf_path}")
+    options = ort.SessionOptions()
+    options.intra_op_num_threads, options.inter_op_num_threads = threads, 1
+    session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
+    inputs = session.get_inputs()
+    names = tuple(inp.name for inp in inputs)
+    batch_size = 1 if any(isinstance(inp.shape[0], int) for inp in inputs) else backend.batch_size
+    outputs = session.get_outputs()
+    output = next((out.name for out in outputs if out.name in {"logits", "emissions"}), outputs[0].name)
+
+    def infer(feed: dict[str, list[list[int]]]) -> Any:
+        arrays = {inp.name: np.asarray(feed[inp.name], dtype=np.int32 if inp.type == "tensor(int32)" else np.int64)
+                  for inp in inputs}
+        return session.run([output], arrays)[0]
+
+    return _Runtime(np, backend._tokenizer(folder), {int(k): v for k, v in config["id2label"].items()},
+                    config.get("pad_token_id", 1 if require_crf else 0), batch_size, names, infer, crf)
 
 
 def checked_entities(text: str, language: Language, backend: NERBackend) -> tuple[EntitySpan, ...]:

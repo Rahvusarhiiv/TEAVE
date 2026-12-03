@@ -35,6 +35,14 @@ _CONJUNCTIONS = {
     "ru": ("и", "или|либо"),
 }
 _UNTIL = {"et": "kuni", "lv": "līdz", "ru": "до"}
+# Finnish marks both endpoints with year-case forms. Its optional asti/saakka
+# follows the end year; it is not an inter-year connector like Estonian kuni.
+_FINNISH_UNTIL = re.compile(
+    rf"\bvuodesta(?!\w){YEAR_GAP}(?P<first>{YEAR_NUMBER})(?!\w)\.?{YEAR_GAP}"
+    rf"(?:aina\b{YEAR_GAP})?vuoteen(?!\w){YEAR_GAP}(?P<last>{YEAR_NUMBER})(?!\w)"
+    rf"(?:{YEAR_GAP}(?:asti|saakka)\b)?",
+    re.I,
+)
 
 
 @lru_cache(maxsize=4)
@@ -66,11 +74,14 @@ def labelled_years(text: str, language: str) -> list[DateSpan]:
     if language not in YEAR_WORD:
         return results
     before, after, duration, enumeration, alternative = _year_patterns(language)
-    for match in duration.finditer(text):
-        if not (match['prefix'] or match['suffix']): continue
+    ranges = [(match, match['separator']) for match in duration.finditer(text)
+              if match['prefix'] or match['suffix']]
+    if language == "fi":
+        ranges.extend((match, "") for match in _FINNISH_UNTIL.finditer(text))
+    for match, separator in sorted(ranges, key=lambda row: row[0].start()):
         first, last = int(match['first']), int(match['last'])
         if len(match['last']) == 2:
-            if match['separator'] != '/': continue
+            if separator != '/': continue
             last = (first // 100)*100+last
             if last < first: last += 100
             if last != first+1: continue

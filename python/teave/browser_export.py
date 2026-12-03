@@ -1,6 +1,7 @@
 """Build browser-ready FP32 exports from TEAVE's pinned upstream weights.
 
-Requires TEAVE[ner] and onnx; ORT is not needed to export the graphs.
+Exporting the original PyTorch checkpoints requires TEAVE[ner] and onnx.
+Staging the existing Russian ONNX export only requires huggingface-hub.
 Run `python -m teave.browser_export OUTPUT [--language fi] [--cache-dir PATH]`.
 This command writes local files only. It never uploads model weights.
 """
@@ -11,8 +12,8 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
-from ._models import MODELS, prepare_model
-from .browser import _ASSETS, model_spec
+from ._models import MODELS, RAPIDO_ONNX, prepare_model
+from .browser import model_spec
 
 
 CHUNK_BYTES=1_400_000_000  # Keep each data file below browser ArrayBuffer limits.
@@ -63,14 +64,16 @@ def fetch_rapido_bundle(target: Path, cache_dir: Path | None, *, local_only=Fals
     """Stage Rapido's verified data-only export, never run upstream model code."""
     from huggingface_hub import hf_hub_download
 
-    repo, revision = _ASSETS["ru"]
-    filenames = ('config.json', 'tokenizer.json', 'tokenizer_config.json', 'crf.json',
-                 'provenance.json', 'LICENSE', 'README.md', 'onnx/model.onnx', 'onnx/model.onnx_data')
+    model = RAPIDO_ONNX
+    snapshot = prepare_model(model, cache_dir, local_files_only=local_only)
+    required = (model.config, model.tokenizer, model.weights, *model.extra_artifacts)
     with TemporaryDirectory(prefix=".teave-export-", dir=target.parent) as temp:
         stage = Path(temp) / "assets"
         (stage / "onnx").mkdir(parents=True)
-        for filename in filenames:
-            path = hf_hub_download(repo, filename, revision=revision, cache_dir=cache_dir,
+        for artifact in required:
+            copyfile(snapshot / artifact.filename, stage / artifact.filename)
+        for filename in ('tokenizer_config.json', 'provenance.json', 'LICENSE', 'README.md'):
+            path = hf_hub_download(model.repo, filename, revision=model.revision, cache_dir=cache_dir,
                                    local_files_only=local_only, token=False, endpoint="https://huggingface.co")
             copyfile(path, stage / filename)
         spec = model_spec("ru")

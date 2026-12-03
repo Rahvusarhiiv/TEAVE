@@ -131,7 +131,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     ['RUB',String.raw`RUB`],
     ['RUBLE',String.raw`rubl(?:alise(?:st|le|ks|ga)?|alised|aline|alisi|a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rubļ(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|Rbl\.?`],
     ['DOLLAR',String.raw`\$|dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in|s)?|dolār(?:i|u|os|s)|доллар(?:ов|а|ы|у|ами)?`],
-    ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)`],
+    ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)|kruunu(?:a|n|ja|issa|lla|ksi)?`],
     ['MARK',String.raw`mark(?:a|ka|kaa|an|i|ades)?|mk\.?|мар(?:ка|ки|ок)`],
     ['FRF',String.raw`Prantsuse[ \t]+frank(?:i|e|ides|idega)?|FRF`],
     ['CHF',String.raw`Šveitsi[ \t]+frank(?:i|e|ides|idega)?|CHF`],

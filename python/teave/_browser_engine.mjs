@@ -38,18 +38,19 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
   wasm.wasmPaths=wasmPaths;
   wasm.proxy=false;
   wasm.initTimeout=30000;
-  let model, tokenizer, key, crf, threadCount;
+  let model, tokenizer, key, crf, threadCount, previousChunks=new Map();
   const dispose=async()=>{
     const previous=model;
     model=tokenizer=key=crf=null;
+    previousChunks.clear();
     if(previous)await previous.dispose();
   };
 
-  async function infer(text, spec, {device, threads}) {
+  async function infer(text, spec, {device, threads, reuseWindows=true}) {
     if (!['wasm','webgpu'].includes(device) || !Number.isInteger(threads) || threads<1 || threads>32) {
       throw new Error('Invalid TEAVE execution settings');
     }
-    const wanted=`${spec.id}:${device}`;
+    const wanted=JSON.stringify([spec.id,spec.source,spec.revision,spec.asset_url,spec.decoder,device]);
     if (key!==wanted) await dispose();
     const started=performance.now();
     if (!model) {
@@ -89,7 +90,9 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
       key=wanted;
     }
     const inferStarted=performance.now();
-    let start=0, chunks=0, unalignedChunks=0;
+    let start=0, chunks=0, unalignedChunks=0, reusedChunks=0, modelRuns=0, lastPercent=-1;
+    let tokenizeMs=0, modelMs=0, decodeMs=0;
+    const nextChunks=new Map();
     const unique=new Map();
     while(start<text.length) {
       let end=Math.min(start+650,text.length);
@@ -97,34 +100,68 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
         const boundary=text.lastIndexOf(' ',end);
         if(boundary>start+300)end=boundary;
       }
-      let chunk,pieces;
+      let chunk,pieces,encoded,cached;
+      const tokenStarted=performance.now();
       do {
         if (/[\uD800-\uDBFF]/u.test(text[end-1]))end--;
         chunk=text.slice(start,end);
-        pieces=tokenizer.tokenize(chunk,{add_special_tokens:true});
+        cached=reuseWindows?(nextChunks.get(chunk)??previousChunks.get(chunk)):undefined;
+        if(cached)break;
+        // Transformers.js 4.x wraps an encoder that returns tokens and model
+        // inputs together. Keep the public two-call path for other runtimes.
+        encoded=runtime.Tensor && tokenizer._tokenizer?.encode
+          ? tokenizer._tokenizer.encode(chunk,{add_special_tokens:true,return_token_type_ids:tokenizer.return_token_type_ids})
+          : null;
+        pieces=encoded?.tokens??tokenizer.tokenize(chunk,{add_special_tokens:true});
         if(pieces.length<=512)break;
         end=start+Math.floor((end-start)*.75);
       } while(end>start);
       if(end<=start)throw new Error('The TEAVE tokenizer could not advance');
-      emit(`Recognising names · ${Math.round(end/text.length*100)}%`,.42+.4*end/text.length);
-      let output,input;
+      tokenizeMs+=performance.now()-tokenStarted;
+      const percent=Math.round(end/text.length*100);
+      if(percent!==lastPercent) {
+        emit(`Recognising names · ${percent}%`,.42+.4*end/text.length);
+        lastPercent=percent;
+      }
+      let output,input,spans;
       try {
-        const offsets=spec.tokenizer==='wordpiece' ? wordpieceOffsets(chunk,pieces,tokenizer.config) : sentencepieceOffsets(chunk,pieces);
-        input=tokenizer(chunk);
-        output=await model(input);
-        const {data,dims}=output.logits, width=dims.at(-1), labels=model.config.id2label;
-        if(dims.length!==3||dims[0]!==1||dims[1]!==pieces.length)throw new Error('Tokenizer and model output lengths differ');
-        const rows=pieces.map((_,index)=>data.subarray(index*width,(index+1)*width));
-        if(crf&&width!==spec.labels)throw new Error('Rapido logits do not match the trained CRF');
-        const path=crf ? decodeCRF(rows,crf) : null;
-        const predictions=rows.map((row,index)=>{
-          let winner=0;
-          for(let i=1;i<width;i++)if(row[i]>row[winner])winner=i;
-          const label=path?.[index]??winner;
-          const score=Math.exp(row[label]-row[winner])/row.reduce((sum,value)=>sum+Math.exp(value-row[winner]),0);
-          return {entity:labels[label],index,score};
-        });
-        for(const span of entitySpans(chunk,predictions,offsets,start)){
+        if(cached) {
+          spans=cached;
+          reusedChunks++;
+        } else {
+          const alignStarted=performance.now();
+          const offsets=spec.tokenizer==='wordpiece' ? wordpieceOffsets(chunk,pieces,tokenizer.config) : sentencepieceOffsets(chunk,pieces);
+          if(encoded) {
+            input={};
+            for(const [name,values] of [['input_ids',encoded.ids],['attention_mask',encoded.attention_mask],['token_type_ids',encoded.token_type_ids]])
+              if(values)input[name]=new runtime.Tensor('int64',BigInt64Array.from(values,BigInt),[1,values.length]);
+          } else input=tokenizer(chunk);
+          tokenizeMs+=performance.now()-alignStarted;
+          const modelStarted=performance.now();
+          output=await model(input);
+          modelMs+=performance.now()-modelStarted;
+          modelRuns++;
+          const decodeStarted=performance.now();
+          const {data,dims}=output.logits, width=dims.at(-1), labels=model.config.id2label;
+          if(dims.length!==3||dims[0]!==1||dims[1]!==pieces.length)throw new Error('Tokenizer and model output lengths differ');
+          const rows=pieces.map((_,index)=>data.subarray(index*width,(index+1)*width));
+          if(crf&&width!==spec.labels)throw new Error('Rapido logits do not match the trained CRF');
+          const path=crf ? decodeCRF(rows,crf) : null;
+          const predictions=rows.map((row,index)=>{
+            let winner=0;
+            for(let i=1;i<width;i++)if(row[i]>row[winner])winner=i;
+            const label=path?.[index]??winner;
+            const score=Math.exp(row[label]-row[winner])/row.reduce((sum,value)=>sum+Math.exp(value-row[winner]),0);
+            return {entity:labels[label],index,score};
+          });
+          spans=entitySpans(chunk,predictions,offsets,0);
+          decodeMs+=performance.now()-decodeStarted;
+        }
+        // The cache belongs to one worker and one model/device. Retain only
+        // exact, successful windows from the latest request; offsets are local.
+        if(reuseWindows&&nextChunks.size<1024)nextChunks.set(chunk,spans);
+        for(const relative of spans){
+          const span={...relative,start:relative.start+start,end:relative.end+start};
           const identity=`${span.start}:${span.end}:${span.label}`;
           if(!unique.has(identity)||unique.get(identity).score<span.score)unique.set(identity,span);
         }
@@ -140,8 +177,11 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
       start=Math.max(start+1,end-90);
       while(start<end && /[\p{L}\p{M}\p{N}]/u.test(text[start-1]) && /[\p{L}\p{M}\p{N}]/u.test(text[start]))start++;
     }
+    if(reuseWindows)previousChunks=nextChunks;
     return {entities:codepointSpans(text,[...unique.values()]),load_ms:Math.round(inferStarted-started),
       inference_ms:Math.round(performance.now()-inferStarted),chunks,device,dtype:'fp32',
+      reused_chunks:reusedChunks,model_runs:modelRuns,tokenization_ms:Math.round(tokenizeMs),
+      model_run_ms:Math.round(modelMs),decode_ms:Math.round(decodeMs),
       threads:threadCount,decoder:crf?'crf':'argmax',cross_origin_isolated:Boolean(globalThis.crossOriginIsolated),
       unaligned_chunks:unalignedChunks};
   }

@@ -129,23 +129,32 @@ class _WindowedNER:
             tokens: dict[tuple[int, int], tuple[int, str, float]] = {}
             for i in range(0, len(windows), runtime.batch_size):
                 group = windows[i:i + runtime.batch_size]
-                width = max(len(row.ids) for row in group)
-                def values(row: Any, key: str) -> list[int]:
-                    vector, fill = {"input_ids": (row.ids, runtime.pad), "attention_mask": (row.attention_mask, 0),
-                                    "token_type_ids": (row.type_ids, 0)}[key]
-                    return vector + [fill] * (width - len(vector))
-                output = runtime.infer({key: [values(row, key) for row in group] for key in runtime.inputs})
-                for row, logits in zip(group, output, strict=True):
-                    logits = logits[:len(row.ids)]
+                # Tokenizers' Rust getters materialize Python lists. Read each
+                # requested input and each alignment array once per window,
+                # rather than rebuilding ids and special masks for each token.
+                feeds = {}
+                for key in runtime.inputs:
+                    attribute, fill = {"input_ids": ("ids", runtime.pad), "attention_mask": ("attention_mask", 0),
+                                       "token_type_ids": ("type_ids", 0)}[key]
+                    vectors = [getattr(row, attribute) for row in group]
+                    width = max(map(len, vectors))
+                    feeds[key] = [row + [fill] * (width - len(row)) for row in vectors]
+                output = runtime.infer(feeds)
+                for row, logits, padded_ids in zip(group, output, feeds['input_ids'], strict=True):
+                    offsets, special = row.offsets, row.special_tokens_mask
+                    size = len(offsets)
+                    if size > len(padded_ids):
+                        raise ValueError("Tokenizer offsets exceed the model input")
+                    logits = logits[:size]
                     indices = _decode_crf(logits, runtime.crf, np) if runtime.crf is not None else logits.argmax(axis=1)
                     exps = np.exp(logits - logits.max(axis=1, keepdims=True))
                     probs = exps[np.arange(len(indices)), indices] / exps.sum(axis=1)
                     # Across overlapping windows prefer the prediction farthest
                     # from a clipped boundary, not the most confident fragment.
-                    for j, ((a, b), index, probability) in enumerate(zip(row.offsets, indices, probs, strict=True)):
-                        if row.special_tokens_mask[j] or a >= b:
+                    for j, ((a, b), index, probability, is_special) in enumerate(zip(offsets, indices, probs, special, strict=True)):
+                        if is_special or a >= b:
                             continue
-                        priority = min(j, len(row.ids) - j - 1)
+                        priority = min(j, size - j - 1)
                         if (a, b) not in tokens or priority > tokens[a, b][0]:
                             tokens[a, b] = (priority, runtime.labels[int(index)], float(probability))
             offsets = sorted(tokens)

@@ -167,6 +167,9 @@ fn scan(text: &str) -> Vec<Hit> {
                 continue;
             }
             if end > start {
+                if *kind == "IP_ADDRESS" && !ip_context(text, start, end) {
+                    continue;
+                }
                 if let Some(validation) = validate(&text[start..end]) {
                     hits.push((start, end, *kind, validation));
                 }
@@ -197,6 +200,24 @@ fn scan(text: &str) -> Vec<Hit> {
     hits.sort_unstable();
     hits.dedup();
     hits
+}
+
+static IP_CONTEXT_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:version|versioon|versio|versija|версия|punkt|section)[ \t]*[:=]?[ \t]*$")
+        .unwrap()
+});
+
+static IP_UNSPECIFIED_LABEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\[$|\bIPv6[ \t]*[:=]?[ \t]*$").unwrap());
+
+fn ip_context(text: &str, start: usize, end: usize) -> bool {
+    let mut lower = start.saturating_sub(192); // At most about 48 unicode characters.
+    while !text.is_char_boundary(lower) {
+        lower += 1;
+    }
+    let prefix = &text[lower..start];
+    !IP_CONTEXT_LABEL.is_match(prefix)
+        && (&text[start..end] != "::" || IP_UNSPECIFIED_LABEL.is_match(prefix))
 }
 
 #[pyclass(module = "teave._native")]

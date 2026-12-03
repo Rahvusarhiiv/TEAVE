@@ -26,9 +26,9 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   }
 
   const moneyRepairs=[
-    {pattern:/(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})/gu,edit:m=>({length:m[0].length,value:''})},
+    {pattern:/(?<=\p{L})-{1,2}[ \t]*\r?\n[ \t]*(?=\p{L})/gu,edit:m=>({length:m[0].length,value:''})},
     {pattern:/(?<=\d)[ \t]*\r?\n[ \t]*(?=\d{3}(?!\d))/g,edit:m=>({length:m[0].length,value:' '})},
-    {pattern:/(?<!:\d[,.])(?<!:\d{2}[,.])(?<=\d[,.])[ \t]+(?=\d{1,2}(?!\d))/g,edit:m=>({length:m[0].length,value:''})},
+    {pattern:/(?<!:\d[,.])(?<!:\d{2}[,.])(?<=\d[,.])[ \t]+(?=\d{1,2}(?!\d|[.,]\d))/g,edit:m=>({length:m[0].length,value:''})},
   ];
   const domainRepairs=[
     {pattern:/(?:https?:\/\/|www\.)[\p{L}\p{N}.-]{1,253}\.([ \t]*\r?\n[ \t]*)(?:ee|fi|lv|ru|com|org|net|eu|edu|gov|io|uk|de|fr|se|no)(?![\p{L}\p{N}-])/giu,
@@ -105,11 +105,15 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       const code=match[0],valid=validFinnishBusinessCode(code);
       if(valid||/(?:Y-tunnus|Business ID)[\s:]*$/iu.test(prefix(match.index)))rows.push({start:match.index,end:match.index+code.length,kind:'FI_BUSINESS_CODE',code,validation:valid?'checksum':'possible-identifier',source:'local-organization-code'});
     }
-    for(const match of text.matchAll(/(?<![\p{L}\p{N}])(?:EE[ \t]*\d{8,11}|A\d{10}|\d{8})(?![\p{L}\p{N}])/giu)) {
+    for(const match of text.matchAll(/(?<![\p{L}\p{N}])(?:EE[ \t]*\d{8,11}|A\d{10}|\d{8})(?!\d)/giu)) {
       const code=codeValue(match[0]),known=knownCodes.get(code),before=prefix(match.index);
+      const after=text.slice(match.index+match[0].length,match.index+match[0].length+45);
+      const vatSuffix=/^[ \t]*(?:KMKR\b|käibemaksukohustuslase\b|VAT[ \t]+(?:number|no)\b)/iu.test(after);
+      const registrySuffix=/^[ \t]*(?:registrikood|registration[ \t]+(?:number|no)|registry[ \t]+code)\b/iu.test(after);
+      if(/^[\p{L}\p{N}]/u.test(after)&&!(vatSuffix&&/^EE\d{9}$/.test(code)||registrySuffix&&/^\d{8}$/.test(code)))continue;
       let kind=known?.[0]?.kind;
       if(kind==='REGISTRY_CODE'&&!reg.test(before)&&PHONE_PREFIX.test(before))continue;
-      if(!kind)kind=eori.test(before)&&/^EE(?:\d{8}|\d{11})$/.test(code)?'EORI_CODE':/^EE\d{9}$/.test(code)?'VAT_CODE':reg.test(before)&&/^\d{8}$/.test(code)?'REGISTRY_CODE':tax.test(before)&&/^A\d{10}$/.test(code)?'TAX_CODE':null;
+      if(!kind)kind=eori.test(before)&&/^EE(?:\d{8}|\d{11})$/.test(code)?'EORI_CODE':/^EE\d{9}$/.test(code)?'VAT_CODE':(reg.test(before)||registrySuffix)&&/^\d{8}$/.test(code)?'REGISTRY_CODE':tax.test(before)&&/^A\d{10}$/.test(code)?'TAX_CODE':null;
       if(kind)rows.push({start:match.index,end:match.index+match[0].length,kind,code,
         validation:known?'accepted-source-code-agreement':kind==='VAT_CODE'?'country-and-length':'labelled-identifier',source:'local-organization-code'});
     }
@@ -121,14 +125,14 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const currencies=[
     ['USD',String.raw`(?:USA|US|Ameerika(?:[ \t]+Ühendriikide)?)[ \t]+dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in)?|US\$|USD`],
     ['EUR',String.raw`EUR|€|euro(?:t|d|des|a|a?in)?|eiro|евро`],
-    ['GBP',String.raw`GBP|£|nael(?:sterling)?(?:it|id|i|a|u|tes|ades)?|pound(?:s)?`],
+    ['GBP',String.raw`GBP|£|(?:Suurbritannia|Inglise)[ \t]+nael(?:it|a|u|tes)?|naelsterling(?:it|id|i|tes)?|(?:British[ \t]+pounds?|pounds?[ \t]+sterling)`],
     ['EEK',String.raw`EEK|Eesti[ \t]+kroon(?:i|ides|iga)?`],
     ['FIM',String.raw`FIM|Soome[ \t]+mark(?:a|ka|kaa)?`],
     ['RUB',String.raw`RUB`],
-    ['RUBLE',String.raw`rubl(?:a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rubļ(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|Rbl\.?`],
+    ['RUBLE',String.raw`rubl(?:alise(?:st|le|ks|ga)?|alised|aline|alisi|a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rubļ(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|Rbl\.?`],
     ['DOLLAR',String.raw`\$|dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in|s)?|dolār(?:i|u|os|s)|доллар(?:ов|а|ы|у|ами)?`],
     ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)`],
-    ['MARK',String.raw`mark(?:a|ka|kaa|an|i|ades)?|мар(?:ка|ки|ок)`],
+    ['MARK',String.raw`mark(?:a|ka|kaa|an|i|ades)?|mk\.?|мар(?:ка|ки|ок)`],
     ['FRF',String.raw`Prantsuse[ \t]+frank(?:i|e|ides|idega)?|FRF`],
     ['CHF',String.raw`Šveitsi[ \t]+frank(?:i|e|ides|idega)?|CHF`],
     ['FRANK',String.raw`frank(?:i|e|ides|idega)?`],
@@ -147,8 +151,11 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const currencyMatchers=currencies.map(([code,pattern])=>[code,new RegExp(`^(?:${pattern})$`,'iu')]);
   const scaleMatchers=scales.map(([value,pattern])=>[value,new RegExp(`^(?:${pattern})$`,'iu')]);
   const quantity=String.raw`(?<first>${number})(?:${gap}(?<firstScale>${scale})(?!\p{L}))?(?:${gap}[–—-]${gap}(?<last>${number})(?:${gap}(?<lastScale>${scale})(?!\p{L}))?)?`;
-  const suffix=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])${quantity}${gap}(?<currency>${unit})(?![\p{L}\p{N}])`,'giu');
+  const suffix=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])${quantity}${gap}(?:-(?=rublali))?(?<currency>${unit})(?![\p{L}\p{N}])`,'giu');
   const prefix=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<currency>${unit})(?!\p{L})${gap}${quantity}(?![\p{L}\p{N}]|[,.][ \t]*\d)`,'giu');
+  const pennyTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}penn(?:i|it|in|isiä)?(?!\p{L})`,'iyu');
+  const noteValue=String.raw`(?:\d{1,3}(?:\.\d{3}){1,3}|\d{1,12})`;
+  const denominations=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<values>${noteValue}(?:\s*,\s+${noteValue}){1,30}\s+ja\s+${noteValue})\s+(?<currency>margali(?:sed|si|se(?:id|te)?)|Ida[ -]?marga\s+suuruses)(?!\p{L})`,'giu');
 
   function decimal(value) {
     const compact=value.replace(/[ \u00a0\u202f]/g,'');
@@ -179,10 +186,22 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
         // amounts. No dictionary of personal names is needed.
         if(/^\p{Lu}\p{Ll}+$/u.test(g.currency)&&(/\p{Lu}[\p{L}-]+,[ \t]*$/u.test(shadow.text.slice(Math.max(0,currencyStart-80),currencyStart))||/^[ \t]*,[ \t]*\p{Lu}\p{Ll}/u.test(shadow.text.slice(currencyStart+g.currency.length,currencyStart+g.currency.length+80))))continue;
       }
-      if(pattern===prefix&&matches.some(m=>m.currency_start===currencyStart))continue;
-      matches.push({start:match.index,end:match.index+match[0].length,currency_start:currencyStart,kind:'MONEY',source:'local-money-pattern',
-        validation:'explicit-currency',currency,currency_text:g.currency,amounts:values.map(decimal),
+      if(pattern===prefix&&(matches.some(m=>m.currency_start===currencyStart)||/^mk\.?$/i.test(g.currency)))continue;
+      let end=match.index+match[0].length,amounts=values.map(decimal);
+      if(pattern===suffix&&['MARK','FIM'].includes(currency)&&!g.last&&!g.firstScale&&/^\d{1,12}$/.test(amounts[0]??'')){
+        pennyTail.lastIndex=end;
+        const pennies=pennyTail.exec(shadow.text);
+        if(pennies){amounts=[`${amounts[0]}.${pennies.groups.minor.padStart(2,'0')}`];end=pennies.index+pennies[0].length;}
+      }
+      matches.push({start:match.index,end,currency_start:currencyStart,kind:'MONEY',source:'local-money-pattern',
+        validation:'explicit-currency',currency,currency_text:g.currency,amounts,
         number_texts:values,multipliers:factors});
+    }
+    for(const match of shadow.text.matchAll(denominations)){
+      const numbers=match.groups.values.match(new RegExp(noteValue,'g'));
+      matches.push({start:match.index,end:match.index+match[0].length,kind:'MONEY',source:'local-money-pattern',
+        validation:'listed-denominations',amount_kind:'denominations',currency:'MARK',currency_text:match.groups.currency,
+        amounts:numbers.map(value=>value.replaceAll('.','')),number_texts:numbers,multipliers:numbers.map(()=>1)});
     }
     // Prefix/suffix grammars can overlap; one longest source occurrence wins.
     const accepted=[];
@@ -276,8 +295,13 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       const value=trimURL(match[0]);
       try{if(new URL('https://'+value).hostname)addURL(match.index,value);}catch{}
     }
-    scan(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/g,'IP_ADDRESS',ipAddress);
-    scan(/(?<![\da-f:])(?:[\da-f]{0,4}:){2,7}[\da-f:.]{0,45}(?![\da-f:])/gi,'IP_ADDRESS',value=>ipAddress(value.replace(/\.$/,'')));
+    const ipContext=(value,start)=>{
+      const before=text.slice(Math.max(0,start-42),start);
+      if(/\b(?:version|versioon|versio|versija|версия|punkt|section)\s*[:=]?[ \t]*$/iu.test(before))return false;
+      return (value!=='::'||/\[$|\bIPv6\s*[:=]?\s*$/i.test(before))&&ipAddress(value);
+    };
+    scan(/(?<![\p{L}\p{N}_.])(?:\d{1,3}\.){3}\d{1,3}(?![\p{L}\p{N}_]|\.\d)/gu,'IP_ADDRESS',ipContext);
+    scan(/(?<![\p{L}\p{N}_.:])(?:[\da-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[\da-f]{0,4})(?![\p{L}\p{N}_:]|\.\d)/giu,'IP_ADDRESS',ipContext);
     scan(/(?<!\d)[1-8]\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4}(?!\d)/g,'EE_PERSONAL_CODE',value=>{
       const checks=personalCodeChecks(value);return checks.checksum&&checks.calendar?'checksum-and-calendar':'possible-identifier';
     });
@@ -290,7 +314,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     scan(/\b[A-Z]{2}\d{7}\b/g,'EST_ID_DOC',(value,start)=>context('document',start,value.length)?'contextual-candidate':false);
     scan(/\b0x[\da-f]{40}\b/gi,'CRYPTO',()=> 'address-shape-only');
     scan(/\b(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[ac-hj-np-z02-9]{25,62})\b/g,'CRYPTO',()=> 'address-shape-only');
-    scan(/(?<![\d.])-?\d{1,2}\.\d{3,8}\s*[,;]\s*-?\d{1,3}\.\d{3,8}(?![\d.])/g,'GEO_COORDINATE',value=>{
+    scan(/(?<![\p{L}\p{N}_.])-?\d{1,2}\.\d{3,8}\s*[,;]\s*-?\d{1,3}\.\d{3,8}(?![\p{L}\p{N}_]|\.\d)/gu,'GEO_COORDINATE',value=>{
       const [lat,lon]=value.split(/[,;]/).map(Number);return Math.abs(lat)<=90&&Math.abs(lon)<=180?'coordinate-range':false;
     });
     const dms=/(\d{1,3})°[ \t]*(?:(\d{1,2})[′'][ \t]*)?(?:(\d{1,2}(?:\.\d+)?)[″"][ \t]*)?([NSEW])/gi;
@@ -351,14 +375,24 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     // Both streams are sorted by codepoint offset. Use the furthest date end
     // at this position to suppress phone candidates fully contained in a date.
     let cursor=0,dateEnd=0;
+    const money=detectMoneySpans(text,{entities});
+    let moneyIndex=0,ipEnd=0;
     const sensitive=detectSensitiveSpans(text,context).filter(span=>{
+      if(span.kind==='IP_ADDRESS'){
+        if(span.end<=ipEnd)return false;
+        ipEnd=span.end;
+      }
+      if(span.kind==='GEO_COORDINATE'){
+        while(money[moneyIndex]?.end<=span.start)moneyIndex++;
+        if(money[moneyIndex]?.start<span.end)return false;
+      }
       if(span.kind!=='PHONE_NUMBER')return true;
       while(dated[cursor]?.start<=span.start)dateEnd=Math.max(dateEnd,dated[cursor++].end);
       return span.end>dateEnd;
     });
     return {
       sensitive:[...sensitive,...detectDateBearingNumbers(text,dates)],
-      money:detectMoneySpans(text,{entities}),
+      money,
     };
   }
 

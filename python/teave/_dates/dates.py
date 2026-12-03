@@ -100,8 +100,10 @@ ESTONIAN_ARCHIVAL_MONTHS = {
     7: r"(?:juuli|juli)(?:l|s|st|ni|ga)?",
     8: r"august(?:i(?:l|s|st|ni|ga)?)?",
     9: r"(?:september|septembr|septbr|sept)(?:i(?:l|s|st|ni|ga)?)?",
-    10: r"(?:oktoober|oktoobr|oktober|oktobr|oktbr)(?:i(?:l|s|st|ni|ga)?)?",
-    11: r"(?:november|novembr|novem|novr|nobr|nowem|nowr|nowbr|nowb|now)(?:i(?:l|s|st|ni|ga)?)?",
+    10: r"(?:oktoober|oktoobr|oktober|oktobr|oktbr)(?:i(?:l|s|st|ni|ga|ks|t)?)?",
+    # Older w/v and OCR confusions in the November stem, licensed only by
+    # a date grammar. Includes a single hyphenated physical line break.
+    11: r"(?:no(?:-[ \t]*\r?\n[ \t]*)?(?:v|w|m|iw)em(?:ber|i?br)?|novr|nobr|nowr|nowbr|nowb|now)(?:i(?:l|s|st|ni|ga|ks|t)?)?",
     12: r"(?:detsember|detsembr|dets|tetsebr|tetsb)(?:i(?:l|s|st|ni|ga)?)?",
 }
 ESTONIAN_CALENDAR_MONTHS = {
@@ -136,6 +138,16 @@ _COMPACT_ROMAN_DATE = re.compile(
     r"\d{1,2}\.(?:XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\.?[ \t]*\d{2}",
     flags=re.IGNORECASE,
 )
+_ESTONIAN_THIS_YEAR = r"[ \t]+s[ \t]*\.[ \t]*a\.(?!\w)"
+
+
+def _named_month_word(month: int, root: str, language: str, alphabet: str) -> str:
+    if language != "et":
+        return rf"(?:{root})[{alphabet}]*"
+    if month == 5:
+        return rf"mai(?:l|s|st|ni|ga|ks|kuu[{alphabet}]*)?(?![{alphabet}])"
+    return (rf"(?:(?:{root})(?:i|il|is|ist|it|iks|st|ni|s|kuu[{alphabet}]*)?"
+            rf"|{ESTONIAN_ARCHIVAL_MONTHS[month]})(?![{alphabet}])")
 
 
 def _paragraph_around(text: str, start: int, end: int) -> str:
@@ -379,12 +391,7 @@ def _named_dates(text: str, language: str) -> list[DateSpan]:
     alphabet = CYRILLIC if language == "ru" else LATIN
     year_word = YEAR_WORD[language]
     for month, root in MONTH_ROOTS.get(language, []):
-        if language == "et" and month == 5:
-            month_word = rf"mai(?:l|s|st|ni|ga|kuu[{alphabet}]*)?(?![{alphabet}])"
-        elif language == "et":
-            month_word = rf"(?:{root})(?:i|il|is|ist|st|ni|s|kuu[{alphabet}]*)?(?![{alphabet}])"
-        else:
-            month_word = rf"(?:{root})[{alphabet}]*"
+        month_word = _named_month_word(month, root, language, alphabet)
         # In an enumerated calendar, the number after a comma can be the next
         # DAY, not a short year ("27 February, 27 March"). Reject that reading
         # before matching, so finditer can still see the following date.
@@ -433,6 +440,10 @@ def _named_dates(text: str, language: str) -> list[DateSpan]:
                 else None
             )
             normalized = _normalized(year, month, int(match["day"]))
+            relative_year = language == "et" and year is None and re.match(
+                _ESTONIAN_THIS_YEAR, text[span_end:span_end+20])
+            if relative_year:
+                span_end += relative_year.end()
             span = (
                 DateSpan(
                     text=text[match.start() : span_end],
@@ -445,6 +456,7 @@ def _named_dates(text: str, language: str) -> list[DateSpan]:
                         if noisy_wrapped_year is not None
                         else "named-month"
                     ),
+                    temporal_note="The source says ‘this year’; no calendar year inferred." if relative_year else "",
                 )
                 if normalized is not None
                 else None
@@ -521,32 +533,39 @@ def _finnish_archival_dates(text: str) -> list[DateSpan]:
 
 
 def _shared_month_day_ranges(text: str, language: str) -> list[DateSpan]:
-    """Represent ``22.-24. juunil 1947`` as one explicit duration."""
+    """Resolve a shared month for a dash range or two slash-separated days."""
 
     if language != "et":
         return []
     results: list[DateSpan] = []
     for month, root in MONTH_ROOTS["et"]:
-        if month == 5:
-            month_word = rf"mai(?:l|s|st|ni|ga|kuu[{LATIN}]*)?(?![{LATIN}])"
-        else:
-            month_word = rf"(?:{root})[{LATIN}]*"
+        month_word = _named_month_word(month, root, language, LATIN)
         pattern = re.compile(
             rf"(?<!\d)(?P<first>0?[1-9]|[12]\d|3[01])"
-            rf"(?:[ \t]*/[ \t]*|[ \t]*\.?[ \t]*[–—-][ \t]*)"
-            rf"(?P<second>0?[1-9]|[12]\d|3[01])[ \t]*\.?[ \t]+"
-            rf"{month_word}(?:[ \t]*\.)?(?:[ \t]*,)?[ \t]+"
-            rf"(?P<year>{YEAR_NUMBER})(?!\d)"
-            rf"(?:[ \t]*\.?[ \t]*(?:aastal|aasta|a\.?))?",
+            rf"[ \t]*\.?[ \t]*(?P<separator>[/–—-])[ \t]*"
+            rf"(?P<second>0?[1-9]|[12]\d|3[01])[ \t]*\.?(?=[ \t\r\n]){YEAR_GAP}"
+            rf"{month_word}(?:[ \t]*\.)?"
+            rf"(?:(?:[ \t]*,)?(?=[ \t\r\n]){YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)"
+            rf"(?:{YEAR_SEPARATOR}{YEAR_WORD['et']}(?!\w))?)?",
             flags=re.IGNORECASE,
         )
         for match in pattern.finditer(text):
-            year = int(match["year"])
+            year = int(match["year"]) if match["year"] else None
             first_normalized = _normalized(year, month, int(match["first"]))
             second_normalized = _normalized(year, month, int(match["second"]))
             if first_normalized is None or second_normalized is None:
                 continue
-            if "/" in text[match.end("first") : match.start("second")]:
+            if match['separator'] == '/':
+                if year is None:
+                    continue
+                y = year - (month < 3)
+                offset = y//100 - y//400 - 2
+                if year >= 1582 and int(match['second']) - int(match['first']) == offset:
+                    results.append(DateSpan(match[0], second_normalized, 'day', match.start(), match.end(),
+                        'shared-month-dual-day', alternatives=(first_normalized, second_normalized),
+                        calendar='dual_old_new',
+                        temporal_note=f'Paired calendar dates; verified {offset}-day Julian/Gregorian offset. Old style: {first_normalized}.'))
+                    continue
                 results.extend(
                     (
                         DateSpan(
@@ -1458,8 +1477,19 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
                     match.start(), match.end(), "qualified-month" if match['part'] else "named-month-year",
                     temporal_note=f"Month qualifier in source: {match['part']}" if match['part'] else ""))
     if language == "ru":
-        for match in re.finditer(r"(?<!\d)(?P<year>(?:1\d{2}|20\d|21\d)0)[-–]?х\s+год(?:ов|ах)\b", text, re.I):
-            results.append(DateSpan(match[0], match["year"], "year", match.start(), match.end(), "decade", range_end=str(int(match["year"])+9)))
+        decade = r'(?:1\d{2}|20\d|21\d)0'
+        for match in re.finditer(rf"(?<!\w)(?:(?P<first>{decade})(?:[-–]х)?[ \t]*[–—-][ \t]*)?"
+                                 rf"(?P<last>{decade})[-–]?х\s+год(?:ов|ах)\b", text, re.I):
+            first,last = int(match['first'] or match['last']),int(match['last'])
+            if first <= last:
+                results.append(DateSpan(match[0], str(first), 'year', match.start(), match.end(),
+                                        'decade-range' if match['first'] else 'decade', range_end=str(last+9)))
+        for match in re.finditer(rf"(?<!\w)с[ \t]+(?P<first>{YEAR_NUMBER})(?:[-–]го)?[ \t]+"
+                                 rf"(?:по|до)[ \t]+(?P<last>{YEAR_NUMBER})(?:[-–](?:го|й))?"
+                                 rf"[ \t]+{YEAR_WORD['ru']}(?!\w)", text, re.I):
+            if match['first'] <= match['last']:
+                results.append(DateSpan(match[0], match['first'], 'year', match.start(), match.end(),
+                                        'labelled-year-duration', range_end=match['last']))
         for month, root in MONTH_ROOTS["ru"]:
             month_pattern = rf"(?<!\w)(?:(?P<part>начал[оеа]|середин[аеы]|кон(?:ец|це|ца))\s+)?(?:{root})[а-яё]*\s+(?P<year>1\d{{3}}|20\d{{2}}|21\d{{2}})(?:\s+год[ау]?)?\b"
             for match in re.finditer(month_pattern, text, re.I):
@@ -1638,6 +1668,29 @@ def _attach_numeric_clock_times(text: str, dates: list[DateSpan]) -> list[DateSp
             end = item.end+match.end()
             clock=f'{match["hour"]}:{match["minute"]}'+(f':{match["second"]}' if match['second'] else '')
             item = replace(item, text=text[item.start:end], end=end, time=clock)
+        results.append(item)
+    return results
+
+
+_RU_CLOCK = re.compile(
+    r"[ \t]+в[ \t]+(?P<hour>[01]?\d|2[0-3])(?:[.:](?P<minute>[0-5]\d))?"
+    r"(?:[ \t]+(?P<part>утра|дня|вечера|ночи)\b)?(?![\d:]|\.\d)", re.I
+)
+
+
+def _attach_russian_clock_times(text, dates):
+    results = []
+    for item in dates:
+        match = _RU_CLOCK.match(text, item.end, min(len(text), item.end+50))
+        if match and item.precision == 'day' and not item.range_end and not item.time and (match['minute'] or match['part']):
+            hour = int(match['hour'])
+            part = (match['part'] or '').casefold()
+            if part in {'дня','вечера'} and 1 <= hour < 12:
+                hour += 12
+            elif part in {'ночи','утра'} and hour == 12:
+                hour = 0
+            item = replace(item, end=match.end(), text=text[item.start:match.end()],
+                           time=f"{hour:02d}:{int(match['minute'] or 0):02d}")
         results.append(item)
     return results
 
@@ -1963,4 +2016,6 @@ def extract_dates(text: str, language: str) -> list[DateSpan]:
     merged = _merge_estonian_duration_ranges(text, merged) if language == "et" else merged
     merged = _merge_dash_date_ranges(text, merged)
     merged = _attach_numeric_clock_times(text, merged)
+    if language == "ru":
+        return _attach_russian_clock_times(text, merged)
     return _attach_estonian_dayparts(text, _attach_estonian_clock_times(text, merged)) if language == "et" else merged

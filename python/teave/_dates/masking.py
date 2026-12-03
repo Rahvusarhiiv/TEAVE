@@ -35,6 +35,14 @@ def date_month_mask_ranges(item: DateSpan, language: str) -> tuple[tuple[int, in
     if not months:
         return ()
     ranges = []
+    if language == 'et' and '\n' in item.text:
+        # A month stem recognised across an OCR wrap is still one value.
+        # The editor masks the letters and leaves the line break intact.
+        for month in months:
+            root = ESTONIAN_CALENDAR_MONTHS.get(month, '')
+            if r'\n' in root:
+                ranges.extend(match.span() for match in re.finditer(rf'(?<!\w)(?:{root})(?!\w)', item.text, re.I)
+                              if '\n' in match[0])
     for word in re.finditer(r'[^\W\d_]+', item.text):
         raw = word[0]
         token = _shadow_text(raw, language).text if language in {'et', 'lv'} else raw
@@ -54,4 +62,4 @@ def date_month_mask_ranges(item: DateSpan, language: str) -> tuple[tuple[int, in
             if suffix and suffix.start():
                 end = word.start() + suffix.start()
         ranges.append((word.start(), end))
-    return tuple(ranges)
+    return tuple(sorted(set(ranges)))

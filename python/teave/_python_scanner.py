@@ -120,6 +120,11 @@ def _scan(text: str) -> list[Hit]:
                     or after == "." and text[end + 1:end + 2] in tuple("0123456789")
                     or after == ":" and ":" in match[0]):
                 continue
+            if label == "IP_ADDRESS":
+                prefix = text[max(0, start-48):start]
+                if (re.search(r"(?<!\w)(?:version|versioon|versio|versija|версия|punkt|section)[ \t]*[:=]?[ \t]*$", prefix, re.I)
+                        or match[0] == "::" and not re.search(r"\[$|\bIPv6[ \t]*[:=]?[ \t]*$", prefix, re.I)):
+                    continue
             if label == "CREDIT_CARD" and after in (" ", "-") and text[end + 1:end + 2] in tuple("0123456789"):
                 continue
             if label in _VALIDATORS:

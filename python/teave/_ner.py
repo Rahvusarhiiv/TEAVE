@@ -23,6 +23,7 @@ class EntitySpan:
     label: str
     score: float
     raw_label: str
+    canonical_text: str | None = None
 
 
 class NERBackend(Protocol):

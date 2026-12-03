@@ -14,6 +14,7 @@ from ._dates.schemas import DateSpan
 from ._dates.biographical import add_biographical_dates
 from ._language import Language, LanguageError, detect_language, resolve_language
 from ._ner import EntitySpan, NERBackend, OnnxNER, TransformerNER, checked_entities
+from ._addresses import combine_address_spans
 from ._pii import PII_BACKEND, PIISpan, _pii_many, default_workers, recognize_pii, redact
 from .grouping import NameGroup, group_names
 
@@ -22,6 +23,7 @@ __all__ = [
     "Analysis", "Analyzer", "DateSpan", "EntitySpan", "Language", "LanguageError",
     "NERBackend", "OnnxNER", "TransformerNER", "PII_BACKEND", "PIISpan", "detect_language", "recognize_datetimes",
     "recognize_entities", "recognize_pii", "redact", "NameGroup", "group_names",
+    "combine_address_spans",
 ]
 
 Task = Literal["datetime", "pii", "ner"]
@@ -48,9 +50,12 @@ def _default_ner() -> TransformerNER:
     return TransformerNER()
 
 
-def recognize_entities(text: str, language: str | None = None, *, backend: NERBackend | None = None) -> tuple[EntitySpan, ...]:
+def recognize_entities(text: str, language: str | None = None, *, backend: NERBackend | None = None,
+                       combine_addresses: bool = True) -> tuple[EntitySpan, ...]:
     """Recognize names, fetching a full-precision checkpoint if needed."""
-    return checked_entities(text, resolve_language(text, language), backend if backend is not None else _default_ner())
+    spans = checked_entities(text, resolve_language(text, language),
+                             backend if backend is not None else _default_ner())
+    return combine_address_spans(text, spans) if combine_addresses else spans
 
 
 class Analyzer:
@@ -105,8 +110,10 @@ class Analyzer:
 
     def _combine(self, text: str, lang: Language, tasks: frozenset[Task],
                  pii: tuple[PIISpan, ...], reference_date: date | str | None = None) -> Analysis:
-        entities = recognize_entities(text, lang, backend=self.ner) if "ner" in tasks else ()
+        entities = recognize_entities(text, lang, backend=self.ner, combine_addresses=False) if "ner" in tasks else ()
         dates = recognize_datetimes(text, lang, entities=entities,reference_date=reference_date) if "datetime" in tasks else ()
+        if entities:
+            entities = combine_address_spans(text, entities, dates=dates)
         return Analysis(lang, dates, pii, entities)
 
 

@@ -51,6 +51,39 @@ def test_modified_weights_are_rejected(tmp_path):
         _models._verify(path, path.stat().st_size, path.stat().st_mtime_ns, expected)
 
 
+def test_rapido_prepares_verified_graph_external_weights_and_crf_in_one_snapshot(tmp_path, monkeypatch):
+    hub = pytest.importorskip("huggingface_hub")
+    pinned = _models.MODELS["ru"]
+    assert pinned.repo == "paulpall/rapido-ner-entity-onnx"
+    assert len(pinned.revision) == 40
+    assert {row.filename for row in pinned.extra_artifacts} == {"onnx/model.onnx_data", "crf.json"}
+    artifacts = []
+    for row in (pinned.config, pinned.tokenizer, pinned.weights, *pinned.extra_artifacts):
+        data = row.filename.encode()
+        path = tmp_path / row.filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        artifacts.append(_models._Artifact(row.filename, len(data), hashlib.sha256(data).hexdigest()))
+    revised = _models._Model(pinned.repo, pinned.revision, *artifacts[:3], tuple(artifacts[3:]))
+    monkeypatch.setitem(_models.MODELS, "ru", revised)
+    calls = []
+
+    def fake_download(repo, filename, **kwargs):
+        assert repo == pinned.repo and kwargs["revision"] == pinned.revision
+        assert kwargs["token"] is False and kwargs["local_files_only"]
+        calls.append(filename)
+        return str(tmp_path / filename)
+
+    monkeypatch.setattr(hub, "hf_hub_download", fake_download)
+    backend = TransformerNER(cache_dir=tmp_path, local_files_only=True)
+    assert backend.prepare_model("ru") == tmp_path
+    assert calls == [row.filename for row in artifacts]
+    weights = tmp_path / "onnx/model.onnx_data"
+    weights.write_bytes(bytes(weights.stat().st_size))
+    with pytest.raises(ValueError, match=r"model.onnx_data .*checksum"):
+        backend.prepare_model("ru")
+
+
 def test_offline_cache_miss(tmp_path, monkeypatch):
     hub = pytest.importorskip("huggingface_hub")
     from huggingface_hub.errors import LocalEntryNotFoundError

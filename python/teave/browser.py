@@ -14,7 +14,7 @@ from typing import Awaitable, Callable, Iterable
 
 from . import Analysis, Analyzer, Task, recognize_pii
 from ._language import Language, language_candidates, resolve_language
-from ._models import MODELS
+from ._models import MODELS, RAPIDO_ONNX
 from ._ner import EntitySpan, _LABELS
 from ._preprocess import join_wrapped_lines
 from ._browser_boundary import repair_subword_boundaries
@@ -41,7 +41,7 @@ _ASSETS = {
     "et": _XLM_EXPORT,
     "lv": _XLM_EXPORT,
     "fi": ("Kansallisarkisto/finbert-ner", "70719afa0f5cc40ada29f3e8c8eb22a8e79207b0"),
-    "ru": ("paulpall/rapido-ner-entity-onnx", "47500b07d7b97097456b4bcdf83576af1de16354"),
+    "ru": (RAPIDO_ONNX.repo, RAPIDO_ONNX.revision),
 }
 _FOLDERS = {"et": "xlm-roberta-ner", "lv": "xlm-roberta-ner",
             "fi": "finbert-ner", "ru": "rapido-ner"}
@@ -51,8 +51,7 @@ def model_spec(language: Language) -> dict[str, str | int]:
     repo, commit = _ASSETS[language]
     export = f"https://huggingface.co/{repo}/resolve/{commit}/"
     if language == "ru":
-        # This is the Rapido browser/ONNX route, not the native PyTorch
-        # default. A data-only graph plus a trained CRF needs no remote code.
+        # Both routes use the same data-only graph and trained CRF.
         return {"id": _FOLDERS[language], "source": "pierre-tassel/rapido-ner-entity",
                 "revision": "f25efde00c476f568b4177da1ed1ad0a81189136",
                 "tokenizer": "sentencepiece", "decoder": "crf", "labels": 7, "asset_url": export}

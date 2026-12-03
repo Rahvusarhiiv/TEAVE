@@ -2,10 +2,10 @@
 
 TEAVE owns language and checkpoint selection, tokenization, inference,
 span decoding and the date/PII extractors. The browser engine runs FP32
-ONNX. Russian uses Rapido's original trained CRF to decode the logits; the
-desktop default PyTorch model is unchanged. The browser can fall back from
-WebGPU to WebAssembly, but never to int8 or
-FP16. It does not make an inference API request or send out the document.
+ONNX. For Russian, the desktop and browser use the same pinned Rapido export
+and its trained CRF. The browser can fall back from WebGPU to WebAssembly,
+but never to int8 or FP16. It does not make an inference API request or send
+out the document.
 
 ## Prepare models
 
@@ -38,6 +38,11 @@ host the original directory layout under a versioned, credential-free HTTPS
 URL. All files (including redirected responses) must allow cross-origin GETs
 from the app. Keep the weights out of the TEAVE wheel. Verify redistribution
 permission before publishing any checkpoint; the converter never uploads it.
+
+The same layout works with desktop `OnnxNER(model_root=...)`: the root
+contains `finbert-ner`, `rapido-ner`, and/or `xlm-roberta-ner`. Each
+selected model folder must contain `config.json`, `tokenizer.json`, and
+`onnx/model.onnx` plus its external weights. Rapido also needs `crf.json`.
 
 ## Connect a frontend
 

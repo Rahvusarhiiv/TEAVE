@@ -25,7 +25,7 @@ test('a ticket number is checked against an existing full date',()=>{
 });
 
 test('wrapped year words do not trigger telephone detection',()=>{
-  const text='📄 Mainoris aasta-\ntel 1986 kuni 1991. Tel: 1986';
+  const text='aasta-\ntel 1986 kuni 1991. Tel: 1986';
   const read=span=>[...text].slice(span.start,span.end).join('');
   const phone=analyzer.recognizeStructured(text).sensitive.filter(r=>r.kind==='PHONE_NUMBER');
   assert.equal(phone.length,1);

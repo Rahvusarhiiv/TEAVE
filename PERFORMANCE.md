@@ -104,3 +104,21 @@ if __name__ == "__main__":
     with ProcessPoolExecutor(max_workers=4, mp_context=get_context("spawn")) as workers:
         analyses = analyzer.analyze_many(documents, "et", process_pool=workers)
 ```
+
+## NER follow-up
+
+On the same ARM64 host, Chromium 141 ran a 4,611-character Finnish sample
+through FP32 FinBERT on four Wasm threads. With an already loaded model,
+the original worker took 710 ms; the new worker with reuse disabled took
+695 ms. Of those 695 ms, 673 ms were in the ONNX model, so this is not a
+large first-pass speedup. Re-exploring unchanged text reused all nine
+windows and ran no inference (under the timer's 1 ms display precision).
+An edit near the beginning reused eight windows and took 83 ms versus
+677 ms with reuse disabled. Offsets, labels and scores agreed exactly.
+Loading the model and running other TeXplorer stages are not included.
+
+For native FP32 FinBERT with four CPU threads, a 19,812-character sample
+took 1.715 s before versus 1.696 s after (five warm runs, median). Removing
+repeated tokenizer buffer copies preserves output but model compute still
+dominates. These runs used the pinned local FP32 export, not the quantized
+browser artifact or a remote inference service.

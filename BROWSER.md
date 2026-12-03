@@ -68,6 +68,13 @@ selected model folder must contain `config.json`, `tokenizer.json`, and
    analysis uses repaired text, `pii_text` can preserve offsets in the
    original transcription.
 
+The NER worker reuses exact, already aligned windows from the previous
+analysis with the same model and device. An edited window still runs FP32
+inference. Cached windows stay in that worker's memory and are discarded
+when the worker/model is replaced; they are not saved to browser storage.
+Pass `reuse_windows=False` for inference benchmarks. The engine reports
+model-only time, tokenization time and the number of reused windows.
+
 The universal PyPI wheel bundles an optional Rust/Wasm accelerator for
 `BrowserAnalyzer`. It loads locally, once per Pyodide worker on demand, and
 uses the same date candidate index and core PII scanner as native Rust.

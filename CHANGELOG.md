@@ -8,6 +8,10 @@
   optional Wasm asset. Keep the universal Python fallback.
 - Allow server callers to supply a reusable process pool for date and PII batches.
 - Validate pull requests and release tags without rebuilding again on merge.
+- Reuse unchanged browser NER windows in the same model worker, and remove
+  redundant tokenization and native tokenizer-to-Python copies.
+- Recognize more Estonian shared-field periods, Finnish archival dates and
+  decades, and Finnish crown amounts such as `40 kruunua`.
 
 ## 0.1.7
 

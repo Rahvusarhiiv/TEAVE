@@ -113,6 +113,7 @@ class BrowserAnalyzer:
     async def analyze(self, text: str, language: str | None = None, *,
                       tasks: Iterable[Task] = ("ner", "datetime", "pii"),
                       pii_text: str | None = None, device: str = "wasm", threads: int = 1,
+                      reuse_windows: bool = True,
                       progress: Callable[[str, float], None] | None = None) -> BrowserAnalysis:
         selected = frozenset(tasks)
         if selected - {"ner", "datetime", "pii"}:
@@ -129,7 +130,8 @@ class BrowserAnalyzer:
 
             async def predict(backend: str):
                 reply = json.loads(await self._infer(json.dumps(
-                    {"text": text, "spec": spec, "device": backend, "threads": threads},
+                    {"text": text, "spec": spec, "device": backend, "threads": threads,
+                     "reuseWindows": reuse_windows},
                     ensure_ascii=False,
                 )))
                 if reply.get("dtype") != "fp32" or reply.get("device") != backend:

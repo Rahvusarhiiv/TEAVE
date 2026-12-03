@@ -501,14 +501,14 @@ def _finnish_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
 
     results: list[DateSpan] = []
     day = r"(?P<day>0?[1-9]|[12]\d|3[01])"
-    day_word = rf"päiv[{LATIN}]*"
+    day_word = rf"päi[vw][{LATIN}]*"
     year = r"(?P<year>1\d{3}|20\d{2}|21\d{2})"
     for month, root in MONTH_ROOTS["fi"]:
         month_word = rf"(?:{root})[{LATIN}]*"
         patterns = (
             re.compile(
-                rf"(?<![{LATIN}\d]){month_word}[ \t]+{day}[ \t]*\.?"
-                rf"[ \t]+{day_word}(?:[ \t]*,)?(?:[ \t]+{year})?"
+                rf"(?<![{LATIN}\d]){month_word}(?=\s){YEAR_GAP}{day}[ \t]*\.?"
+                rf"(?=\s){YEAR_GAP}{day_word}(?:[ \t]*,)?(?:[ \t]+{year})?"
                 rf"(?:[ \t]*(?:vuonna|v\.?))?(?![{LATIN}])",
                 flags=re.IGNORECASE,
             ),
@@ -1462,17 +1462,31 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
             r'syystalvi|syystalven|syystalvella|syystalvesta|syystalveen': (10,12),
         }
         for root, (first, last) in seasons.items():
-            for match in re.finditer(rf'(?<!\w)(?:{root})\s+(?P<year>1\d{{3}}|20\d{{2}})(?!\d)', text, re.I):
+            for match in re.finditer(rf'(?<!\w)(?:(?:myöhään|varhain)[ \t]+)?(?:{root})'
+                                     rf',?(?=\s){YEAR_GAP}(?:vuonna[ \t]+)?(?P<year>{YEAR_NUMBER})(?!\w)', text, re.I):
                 results.append(DateSpan(match[0], f'{match["year"]}-{first:02}', 'month', match.start(), match.end(),
                     'finnish-season', range_end=f'{match["year"]}-{last:02}',
                     temporal_note='Approximate season bounds; the source does not state exact dates.'))
+        for match in re.finditer(rf'\b(?:talvi|talvella|talven),?(?=\s){YEAR_GAP}(?:vuonna[ \t]+)?'
+                                 rf'(?P<year>{YEAR_NUMBER})(?!\w)',text,re.I):
+            results.append(DateSpan(match[0],match['year'],'year',match.start(),match.end(),'finnish-winter',
+                                    temporal_note='Winter is stated; its months may span adjacent calendar years.'))
+        for match in re.finditer(rf'\b(?:vuosi[ \t]*\.|v\.){YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)',text,re.I):
+            results.append(DateSpan(match[0],match['year'],'year',match.start(),match.end(),'labelled-year'))
+        for match in re.finditer(r'(?<!\w)(?P<year>1\d{2}0|20\d0|21\d0)[-–]luvu'
+                                 rf'(?:(?:lla|lta|lle|ssa|sta)\b|n\b{YEAR_GAP}'
+                                 r'(?P<part>alkupuolella|loppupuolella|alussa|lopussa|puolivälissä)\b)',text,re.I):
+            year=int(match['year'])
+            lo,hi=_decade_part(match['part'])
+            results.append(DateSpan(match[0],str(year+lo),'year',match.start(),match.end(),
+                                    'decade',range_end=str(year+hi)))
         for match in re.finditer(r'(?iu)\b(?:alusta|alussa)\s+vuotta\s+(?P<first>1\d{3}|20\d{2})\s+syksyyn\s+(?P<last>1\d{3}|20\d{2})\b', text):
             if int(match['last']) >= int(match['first']):
                 results.append(DateSpan(match[0], f'{match["first"]}-01', 'month', match.start(), match.end(),
                     'finnish-year-season-range', range_end=f'{match["last"]}-11',
                     temporal_note='From the beginning of the year until autumn; month bounds are approximate.'))
         for month, root in MONTH_ROOTS["fi"]:
-            month_pattern = rf"(?<!\w)(?:{root})[{LATIN}]*(?:\s+(?P<part>alussa|alkupuolella|puolivälissä|lopussa|loppupuolella))?\s+(?P<year>1\d{{3}}|20\d{{2}}|21\d{{2}})(?!\d)"
+            month_pattern = rf"(?<!\w)(?:{root})[{LATIN}]*(?:\s+(?P<part>alussa|alkupuolella|puolivälissä|lopussa|lopulla|loppupuolella))?\s+(?P<year>1\d{{3}}|20\d{{2}}|21\d{{2}})(?!\d)"
             for match in re.finditer(month_pattern, text, re.I):
                 # Qualifiers are imprecise; do not invent a particular day.
                 results.append(DateSpan(match[0], f"{match['year']}-{month:02d}", "month",
@@ -1508,17 +1522,27 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
             results.append(DateSpan(text[start:end], match["year"], "year", start, end, "cued-year"))
         for match in re.finditer(
             r"(?<!\w)(?P<year>1\d{2}0|20\d0|21\d0)"
-            r"(?:nd(?:atel|atest|ad|ate)(?:[ \t]+aasta(?:tel|test|te))?|\.[ \t]*aasta(?:tel|teni|te))\b"
+            r"(?:[-–]?nd(?:atel|atest|ad|ate)(?:[ \t]+aasta(?:tel|test|te))?|\.[ \t]*aasta(?:tel|teni|te))\b"
             r"(?:[ \t]+(?P<part>algu\w*|lõpu\w*|keske\w*))?",
             text, re.I,
         ):
             base = int(match["year"])
-            part = (match["part"] or "").casefold()
-            low, high = (0, 4) if part.startswith("algu") else (6, 9) if part.startswith("lõpu") else (4, 6) if part.startswith("keske") else (0, 9)
+            low, high = _decade_part(match['part'])
             results.append(DateSpan(match[0], str(base+low), "year", match.start(), match.end(),
                                     "decade", range_end=str(base+high)))
     # Equal-sized Estonian decade matches must retain their range endpoint.
     return results + labelled_years(text, language)
+
+
+def _decade_part(value):
+    part=(value or '').casefold()
+    if part.startswith(('algu','al')):
+        return 0,4
+    if part.startswith(('lõpu','lop')):
+        return 6,9
+    if part.startswith(('keske','puoli')):
+        return 4,6
+    return 0,9
 
 
 _CENTURY_NUMBER = r"(?:[1-9]|1\d|2[0-2])"
@@ -1700,7 +1724,7 @@ def _attach_russian_clock_times(text, dates):
 _ORDINAL_DAY = r"(?:0?[1-9]|[12]\d|3[01])\."
 _SHARED_DAY_LIST = re.compile(
     rf"(?<![\w./-])(?P<days>(?:{_ORDINAL_DAY}[ \t]*,[ \t]*){{0,20}}"
-    rf"{_ORDINAL_DAY}(?:[ \t]+ja|[ \t]*,)[ \t]+)\Z", re.I
+    rf"{_ORDINAL_DAY}(?:[ \t]+(?:ja|või)|[ \t]*,)[ \t]+)\Z", re.I
 )
 _YEAR_HEADING = re.compile(rf"^[ \t]*(?P<year>{YEAR_NUMBER})\.?[ \t]*\r?\n(?:[ \t]*\r?\n){{0,2}}[ \t]*\Z", re.M)
 
@@ -1728,11 +1752,44 @@ def _estonian_adjacent_date_context(text: str, dates: list[DateSpan]) -> list[Da
                         shared = []
                         break
                     start, end = days.start('days')+number.start(), days.start('days')+number.end()
+                    alternative = bool(re.search(r"\bvõi\b", days[0], re.I))
+                    note = ("Alternative days; the source does not assert both." if alternative else
+                            "Month and any stated year are shared with the last day in the list.")
                     shared.append(DateSpan(text[start:end], normalized, 'day', start, end, 'shared-month-day-list',
-                                           temporal_note="Month and any stated year are shared with the last day in the list."))
+                                           temporal_note=note))
+                if shared and alternative:
+                    item = replace(item, temporal_note=note)
                 result.extend(shared)
         result.append(item)
     return result
+
+
+_ET_MONTH_FORMS = tuple((month,re.compile(_estonian_month_word(month, root),re.I))
+                        for month,root in MONTH_ROOTS['et'])
+_ET_MONTH = "(?:"+"|".join(pattern.pattern for _,pattern in _ET_MONTH_FORMS)+")"
+
+
+def _estonian_periods_with_shared_fields(text: str) -> list[DateSpan]:
+    """Only explicit month words or interval cues may license a shared year."""
+    def month(value):
+        return next(number for number,pattern in _ET_MONTH_FORMS if pattern.fullmatch(value))
+
+    spans = []
+    for m in re.finditer(rf"(?<!\w)(?P<year>{YEAR_NUMBER})\.?[ \t]+(?P<a>{_ET_MONTH})"
+                        rf"(?:[ \t]*[–—-][ \t]*(?P<b>{_ET_MONTH}))?", text,re.I):
+        first,last=month(m['a']),month(m['b']) if m['b'] else None
+        if last is not None and last<first:
+            continue
+        spans.append(DateSpan(m[0],f"{m['year']}-{first:02}",'month',m.start(),m.end(),
+                              'estonian-year-month-period', range_end=f"{m['year']}-{last:02}" if last else None))
+    for m in re.finditer(rf"\bajavahemikul(?=\s){YEAR_GAP}(?P<d1>[0-9]{{1,2}})\.?[ \t]+(?P<a>{_ET_MONTH})(?<=st)"
+                        rf"(?=\s){YEAR_GAP}(?:kuni[ \t]+)?(?P<d2>[0-9]{{1,2}})\.?[ \t]+(?P<b>{_ET_MONTH})(?<=ni)"
+                        rf"(?=\s){YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)",text,re.I):
+        first=_normalized(int(m['year']),month(m['a']),int(m['d1']))
+        last=_normalized(int(m['year']),month(m['b']),int(m['d2']))
+        if first and last and first<=last:
+            spans.append(DateSpan(m[0],first,'day',m.start(),m.end(),'estonian-inflected-date-range',range_end=last))
+    return spans
 
 
 def _date_value_start(value: str) -> date | None:
@@ -1994,6 +2051,7 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         exact_candidates.extend(_estonian_written_calendar_dates(text))
         exact_candidates.extend(_estonian_year_first_partial_dates(text, digits))
         exact_candidates.extend(_estonian_month_periods(text))
+        exact_candidates.extend(_estonian_periods_with_shared_fields(text))
         # A trailing year already owned by a month-first date cannot also
         # introduce the next ledger row (Janik 9mal 1875 / Winak 16mal 1875).
         trailing_years = {s.end - 4 for s in exact_candidates

@@ -51,6 +51,11 @@ print(recognize_entities(text, "et"))
 print(Analyzer().analyze(text, "et", tasks=("ner", "datetime", "pii")))
 ```
 
+When dates and NER run together, an explicit parenthesized birth year or
+lifespan is recognised immediately after a person. To reuse existing
+annotations without running NER, pass PERSON spans to
+`recognize_datetimes(text, "et", entities=spans)`.
+
 TEAVE downloads the selected original checkpoint on the first NER call and
 runs it locally in **FP32** with PyTorch on CPU. There is no quantised fallback.
 Bare `Analyzer().analyze(...)` still selects only dates and PII. TEAVE uses

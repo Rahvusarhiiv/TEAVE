@@ -23,3 +23,23 @@ test('a ticket number is checked against an existing full date',()=>{
   assert.ok(!analyzer.recognizeStructured(text,{dates:[{normalized:'2026'}]}).sensitive
     .some(span=>span.kind==='DATE_BEARING_NUMBER'));
 });
+
+test('wrapped year words do not trigger telephone detection',()=>{
+  const text='📄 Mainoris aasta-\ntel 1986 kuni 1991. Tel: 1986';
+  const read=span=>[...text].slice(span.start,span.end).join('');
+  const phone=analyzer.recognizeStructured(text).sensitive.filter(r=>r.kind==='PHONE_NUMBER');
+  assert.equal(phone.length,1);
+  assert.equal(phone[0].start,[...text].length-4);
+  assert.equal(read(phone[0]),'1986');
+  const candidate='📄 Tel: 1986';
+  assert.ok(!analyzer.recognizeStructured(candidate,{dates:[{start:7,end:11,normalized:'1986'}]}).sensitive
+    .some(r=>r.kind==='PHONE_NUMBER'));
+});
+
+test('forint and franc word forms preserve amount, surface and ambiguity',()=>{
+  const text='📄 umbes 220 000 franki. 25 000 forintit. 50 Šveitsi franki.';
+  const {money}=analyzer.recognizeStructured(text),chars=[...text];
+  assert.deepEqual(money.map(({start,end,amounts,currency})=>[chars.slice(start,end).join(''),amounts[0],currency]),[
+    ['220 000 franki','220000','FRANK'],['25 000 forintit','25000','HUF'],['50 Šveitsi franki','50','CHF'],
+  ]);
+});

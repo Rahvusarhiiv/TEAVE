@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.1.5 (unreleased)
+## 0.1.6 (unreleased)
+
+- Recognize wrapped year ranges, shared-month date lists and ranges, isolated
+  year headings with fractional clock times, and Estonian centuries.
+- Use PERSON spans to identify parenthesized lifespans, including Estonian
+  apostrophe-linked case endings.
+- Recognize forints and francs in browser extraction, and avoid treating
+  wrapped year markers or recognized dates as telephone numbers.
+
+## 0.1.5
 
 - Match FinBERT's WordPiece boundaries for unknown, punctuation, and CJK
   tokens. Report unaligned chunks without guessing offsets or throwing away

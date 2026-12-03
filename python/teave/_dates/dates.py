@@ -533,10 +533,10 @@ def _shared_month_day_ranges(text: str, language: str) -> list[DateSpan]:
             month_word = rf"(?:{root})[{LATIN}]*"
         pattern = re.compile(
             rf"(?<!\d)(?P<first>0?[1-9]|[12]\d|3[01])"
-            rf"(?:[ \t]*/[ \t]*|[ \t]*\.?[ \t]*-[ \t]*)"
+            rf"(?:[ \t]*/[ \t]*|[ \t]*\.?[ \t]*[–—-][ \t]*)"
             rf"(?P<second>0?[1-9]|[12]\d|3[01])[ \t]*\.?[ \t]+"
             rf"{month_word}(?:[ \t]*\.)?(?:[ \t]*,)?[ \t]+"
-            rf"(?P<year>1\d{{3}}|20\d{{2}}|21\d{{2}})"
+            rf"(?P<year>{YEAR_NUMBER})(?!\d)"
             rf"(?:[ \t]*\.?[ \t]*(?:aastal|aasta|a\.?))?",
             flags=re.IGNORECASE,
         )
@@ -562,7 +562,7 @@ def _shared_month_day_ranges(text: str, language: str) -> list[DateSpan]:
                         ),
                     )
                 )
-            else:
+            elif first_normalized <= second_normalized:
                 results.append(
                     DateSpan(
                         text=match.group(0), normalized=first_normalized,
@@ -1467,6 +1467,7 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
                 results.append(DateSpan(match[0], f"{match['year']}-{month:02}", "month", match.start(), match.end(),
                                         "qualified-month" if match["part"] else "named-month-year"))
     if language == "et":
+        results.extend(_estonian_centuries(text))
         for match in re.finditer(
             r"\b(?:sünd(?:inud|is)?\.?|kuni[ \t]+(?:oma[ \t]+)?surmani)[ \t]+(?P<year>1\d{3}|20\d{2}|21\d{2})(?!\w)",
             text, re.I,
@@ -1486,6 +1487,31 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
                                     "decade", range_end=str(base+high)))
     # Equal-sized Estonian decade matches must retain their range endpoint.
     return results + labelled_years(text, language)
+
+
+_CENTURY_NUMBER = r"(?:[1-9]|1\d|2[0-2])"
+_CENTURY = re.compile(
+    rf"(?<![\w.-])(?P<first>{_CENTURY_NUMBER})\."
+    rf"(?:\s*[–—-]\s*(?P<last>{_CENTURY_NUMBER})\.)?"
+    r"\s+sajand(?:i(?:l|s|st|le|ni|ks|ga|te(?:l|st)?)?)?\b"
+    r"(?:[ \t]+(?P<qualifier>alg(?:ul|uses|usest)|keskel|lõp(?:ul|us|ust))\b)?",
+    re.I,
+)
+
+
+def _estonian_centuries(text: str) -> list[DateSpan]:
+    spans = []
+    for match in _CENTURY.finditer(text):
+        first, last = int(match['first']), int(match['last'] or match['first'])
+        if first > last or re.match(r"[ \t]+(?:e\.?[ \t]*(?:Kr\b|m\.?[ \t]*a\b)|BCE\b|BC\b)",
+                                    text[match.end():match.end()+20], re.I):
+            continue
+        qualifier = match['qualifier']
+        note = ("Century bounds only; the source's qualifier does not specify a year."
+                if qualifier else "Century bounds; the source does not specify an exact year.")
+        spans.append(DateSpan(match[0], f'{(first-1)*100+1:04d}', 'year', match.start(), match.end(),
+                              'century', range_end=f'{last*100:04d}', temporal_note=note))
+    return spans
 
 
 def _merge_dash_date_ranges(text: str, dates: list[DateSpan]) -> list[DateSpan]:
@@ -1607,13 +1633,51 @@ def _attach_numeric_clock_times(text: str, dates: list[DateSpan]) -> list[DateSp
     """Colon-delimited timestamps are language independent; bare hours are not."""
     results = []
     for item in dates:
-        match = re.match(r'[ \t]+(?P<hour>[01]\d|2[0-3]):(?P<minute>[0-5]\d)(?::(?P<second>[0-5]\d))?(?![\d:])', text[item.end:])
+        match = re.match(r'[ \t]+(?P<hour>[01]\d|2[0-3]):(?P<minute>[0-5]\d)(?::(?P<second>[0-5]\d))?(?![\d:])', text[item.end:item.end+40])
         if match and item.precision == 'day' and not item.time and not item.range_end:
             end = item.end+match.end()
             clock=f'{match["hour"]}:{match["minute"]}'+(f':{match["second"]}' if match['second'] else '')
             item = replace(item, text=text[item.start:end], end=end, time=clock)
         results.append(item)
     return results
+
+
+_ORDINAL_DAY = r"(?:0?[1-9]|[12]\d|3[01])\."
+_SHARED_DAY_LIST = re.compile(
+    rf"(?<![\w./-])(?P<days>(?:{_ORDINAL_DAY}[ \t]*,[ \t]*){{0,20}}"
+    rf"{_ORDINAL_DAY}(?:[ \t]+ja|[ \t]*,)[ \t]+)\Z", re.I
+)
+_YEAR_HEADING = re.compile(rf"^[ \t]*(?P<year>{YEAR_NUMBER})\.?[ \t]*\r?\n(?:[ \t]*\r?\n){{0,2}}[ \t]*\Z", re.M)
+
+
+def _estonian_adjacent_date_context(text: str, dates: list[DateSpan]) -> list[DateSpan]:
+    """Resolve shared months and isolated year headings without copying spans."""
+    result: list[DateSpan] = []
+    for item in dates:
+        previous_end = result[-1].end if result else 0
+        if item.pattern in {"named-month", "named-month-noisy-wrapped-year"}:
+            year, month, day = item.normalized.rsplit('-', 2)
+            year = '' if year == '-' else year
+            # Only a freestanding heading, not a trailing year from prose or
+            # from a date above this one, licenses a year across a blank line.
+            if not year and (heading := _YEAR_HEADING.search(text, max(previous_end, item.start-50), item.start)):
+                if normalized := _normalized(int(heading['year']), int(month), int(day)):
+                    year = heading['year']
+                    item = replace(item, start=heading.start('year'), text=text[heading.start('year'):item.end],
+                                   normalized=normalized, pattern='year-heading-named-day')
+            elif days := _SHARED_DAY_LIST.search(text, max(previous_end, item.start-200), item.start):
+                shared = []
+                for number in re.finditer(_ORDINAL_DAY, days['days']):
+                    normalized = _normalized(int(year) if year else None, int(month), int(number[0][:-1]))
+                    if not normalized:
+                        shared = []
+                        break
+                    start, end = days.start('days')+number.start(), days.start('days')+number.end()
+                    shared.append(DateSpan(text[start:end], normalized, 'day', start, end, 'shared-month-day-list',
+                                           temporal_note="Month and any stated year are shared with the last day in the list."))
+                result.extend(shared)
+        result.append(item)
+    return result
 
 
 def _date_value_start(value: str) -> date | None:
@@ -1778,36 +1842,47 @@ def _merge_exact_and_historical(
 def _attach_estonian_clock_times(
     text: str, dates: list[DateSpan]
 ) -> list[DateSpan]:
-    """Attach a directly following numeric ``kell`` time to any date form."""
+    """Attach a following numeric or fractional Estonian clock time."""
 
     result: list[DateSpan] = []
     clock = re.compile(
-        r"^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?kell(?:e)?[ \t]+"
-        r"(?P<hour>[01]?\d|2[0-3])(?:[.:](?P<minute>[0-5]\d))?"
+        r"^[ \t]*[.,]?[ \t]*(?:\r?\n[ \t]*)?"
+        r"(?:(?P<prefix>homm?ikul|õhtul|päeval)[ \t]+)?kell(?:e)?[ \t]+"
+        r"(?:(?P<fraction>kolmveerand|veerand|pool)[ \t]+)?"
+        r"(?P<hour>2[0-4]|[01]?\d)(?:[.:](?P<minute>[0-5]\d))?(?![\d:]|\.\d)"
         r"(?:[ \t]+(?P<daypart>homm?ikul|õhtul|päeval))?(?:[ \t]+(?P<approx>paiku))?",
         flags=re.IGNORECASE,
     )
     for item in dates:
-        if item.time is not None:
+        if item.time is not None or item.range_end or item.precision != 'day':
             result.append(item)
             continue
-        match = clock.match(text[item.end : item.end + 48])
+        match = clock.match(text[item.end : item.end + 72])
         if match is None:
             result.append(item)
             continue
         hour = int(match["hour"])
-        daypart = (match["daypart"] or "").casefold()
-        if daypart == "õhtul" and 1 <= hour < 12:
+        fraction = (match["fraction"] or "").casefold()
+        if (fraction and (not 1 <= hour <= 24 or match['minute'])) or (not fraction and hour > 23):
+            result.append(item)
+            continue
+        daypart = (match["daypart"] or match["prefix"] or "").casefold()
+        if (daypart == "õhtul" and 1 <= hour < 12) or (daypart == "päeval" and 1 <= hour <= 6):
             hour += 12
-        elif daypart == "hommikul" and hour == 12:
+        elif fraction and daypart == 'õhtul' and hour == 12:
+            hour = 24
+        elif not fraction and daypart in {"hommikul", "homikul"} and hour == 12:
             hour = 0
+        minute = {"veerand":15, "pool":30, "kolmveerand":45}.get(fraction, int(match['minute'] or 0))
+        if fraction:
+            hour = (hour - 1) % 24
         end = item.end + match.end()
         result.append(
             replace(
                 item,
                 text=text[item.start:end],
                 end=end,
-                time=f"{hour:02d}:{int(match['minute'] or 0):02d}",
+                time=f"{hour:02d}:{minute:02d}",
                 time_approximate=bool(match['approx']),
             )
         )
@@ -1883,6 +1958,8 @@ def extract_dates(text: str, language: str) -> list[DateSpan]:
         exact_candidates = [s for s in exact_candidates if unclaimed(s)] + explicit_eras
         historical_candidates = [s for s in historical_candidates if unclaimed(s)]
     merged = _merge_exact_and_historical(exact_candidates, historical_candidates)
+    if language == "et":
+        merged = _estonian_adjacent_date_context(text, merged)
     merged = _merge_estonian_duration_ranges(text, merged) if language == "et" else merged
     merged = _merge_dash_date_ranges(text, merged)
     merged = _attach_numeric_clock_times(text, merged)

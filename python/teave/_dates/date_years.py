@@ -10,7 +10,8 @@ TWO_DIGIT_YEAR_PIVOT = 30
 
 # Productive case/number endings, not a list of document-specific phrases.
 # The one OCR typo is bounded to the whole word and an explicit year context.
-ESTONIAN_YEAR_WORD = r"(?:aasta(?:tesse|isse|test|telt|teta|teks|teni|tena|tega|tele|ile|ilt|iks|ist|sse|tes|tel|te|id|is|il|st|le|lt|ks|ni|na|ta|ga|d|t|s|l)?|aatal)"
+# Accept a physical wrap inside an inflected year word even without OCR cleanup.
+ESTONIAN_YEAR_WORD = r"(?:aasta(?:(?:-[ \t]*\r?\n[ \t]*)?(?:tesse|isse|test|telt|teta|teks|teni|tena|tega|tele|ile|ilt|iks|ist|sse|tes|tel|te|id|is|il|st|le|lt|ks|ni|na|ta|ga|d|t|s|l))?|aatal)"
 YEAR_NUMBER = r"(?:1\d{3}|20\d{2}|21\d{2})"
 # Permit one physical wrap, never skip a blank paragraph or arbitrary words.
 YEAR_GAP = r"[ \t]*(?:\r?\n[ \t]*)?"
@@ -33,6 +34,7 @@ _CONJUNCTIONS = {
     "lv": ("un", "vai"),
     "ru": ("и", "или|либо"),
 }
+_UNTIL = {"et": "kuni", "lv": "līdz", "ru": "до"}
 
 
 @lru_cache(maxsize=4)
@@ -45,11 +47,12 @@ def _year_patterns(language: str) -> tuple[re.Pattern, ...]:
     suffix = rf"(?P<suffix>{YEAR_SEPARATOR}{suffix_word}(?!\w))?"
     # Legacy Estonian ordinals, e.g. 1882mal aastal, are not generic suffixes.
     ordinal = rf"(?:mal{YEAR_GAP})?" if language == "et" else ""
+    until = rf"|(?<=\s)(?:{_UNTIL[language]})(?=\s)" if language in _UNTIL else ""
     patterns = (
         rf"{word}{YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)\.?",
         rf"(?<!\w)(?P<year>{YEAR_NUMBER})(?!\d){YEAR_SEPARATOR}{ordinal}{suffix_word}(?!\w)",
         rf"(?<!\w){prefix}(?P<first>{YEAR_NUMBER})\.?{YEAR_GAP}"
-        rf"(?P<separator>[–—-]|/){YEAR_GAP}(?P<last>{YEAR_NUMBER}|\d{{2}})(?!\w){suffix}",
+        rf"(?P<separator>[–—-]|/{until}){YEAR_GAP}(?P<last>{YEAR_NUMBER}|\d{{2}})(?!\w){suffix}",
         rf"(?<!\w){prefix}(?P<chain>{YEAR_NUMBER}(?:\.?{YEAR_GAP}(?:{join}|{alternative}|,){YEAR_GAP}"
         rf"{YEAR_NUMBER}(?!\w)){{1,20}}){suffix}",
         rf"\b(?:{alternative})\b",

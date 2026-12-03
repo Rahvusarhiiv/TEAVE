@@ -19,6 +19,7 @@ from ._ner import EntitySpan, _LABELS
 from ._preprocess import join_wrapped_lines
 from ._browser_boundary import repair_subword_boundaries
 from ._dates.span_index import SpanIndex
+from ._dates.biographical import add_biographical_dates
 from ._dates.masking import date_month_mask_ranges as date_month_mask_ranges
 from ._dates.events import classify_date_cue as classify_date_cue
 
@@ -165,6 +166,8 @@ class BrowserAnalyzer:
             index = SpanIndex(dates)
             non_date = [item for item in entities if not index.any_overlap(item.start, item.end)]
             entities = tuple(repair_subword_boundaries(text, non_date))
+            if "datetime" in selected:
+                dates = add_biographical_dates(text, dates, entities)
         # A caller may retain the original OCR transcription in its editor.
         pii = recognize_pii(text if pii_text is None else pii_text, lang) if "pii" in selected else ()
         return BrowserAnalysis(Analysis(lang, dates, pii, entities), execution)

@@ -43,3 +43,40 @@ test('forint and franc word forms preserve amount, surface and ambiguity',()=>{
     ['220 000 franki','220000','FRANK'],['25 000 forintit','25000','HUF'],['50 Šveitsi franki','50','CHF'],
   ]);
 });
+
+test('historical amounts and note denominations stay distinct from food weights and coordinates',()=>{
+  const amounts=['tasuks päewaraha 3 mk. ja riide kulu\n1 mk. päema','ehk 3000-rublalise trahwiga',
+    'on 1 mark 20 penni toobi eest','kui 6 naela leiba, 1 nael wõid ja 1 nael worsti'].join('; ');
+  assert.deepEqual(analyzer.detectMoneySpans(amounts).map(r=>[amounts.slice(r.start,r.end),r.amounts[0]]),
+    [['3 mk.','3'],['1 mk.','1'],['3000-rublalise','3000'],['1 mark 20 penni','1.20']]);
+  assert.equal(analyzer.detectMoneySpans('240 000 naelsterlingit')[0].currency,'GBP');
+  for(const [suffix,tail] of [['margalised','10.000'],['Ida--\nmarga suuruses','25.000']]){
+    const text=`📜 50, 100,\n200, 500, 1.000, 5.000 ja ${tail} ${suffix}`;
+    const {money,sensitive}=analyzer.recognizeStructured(text);
+    assert.equal(money.length,1);
+    assert.equal(money[0].amount_kind,'denominations');
+    assert.deepEqual(money[0].amounts,['50','100','200','500','1000','5000',tail.replace('.','')]);
+    assert.equal([...text].slice(money[0].start,money[0].end).join(''),text.slice(3));
+    assert.ok(!sensitive.some(row=>row.kind==='GEO_COORDINATE'));
+  }
+});
+
+test('allow adjoining explicit business and VAT labels but not other alphanumeric strings',()=>{
+  const text='📄 EE102830657KMKR number · 17177748Registrikood · 17177748Item · EE102830657Item';
+  const rows=analyzer.detectSensitiveSpans(text);
+  assert.deepEqual(rows.map(row=>[row.kind,[...text].slice(row.start,row.end).join('')]),
+    [['VAT_CODE','EE102830657'],['REGISTRY_CODE','17177748']]);
+});
+
+test('IP evidence avoids version numbers and prose punctuation',()=>{
+  const text='🧩 v1.2.3.4 versioon 2.3.4.5; ::::; ::; IP 192.0.2.1. IPv6: [::ffff:192.0.2.128]';
+  assert.deepEqual(analyzer.recognizeStructured(text).sensitive.filter(r=>r.kind==='IP_ADDRESS')
+    .map(r=>[...text].slice(r.start,r.end).join('')),['192.0.2.1','::ffff:192.0.2.128']);
+});
+
+test('decimal coordinates before sentence punctuation keep their exact offsets',()=>{
+  const text='📍 Koordinaadid: 59.4370, 24.7536.';
+  const [span]=analyzer.recognizeStructured(text).sensitive;
+  assert.equal(span.kind,'GEO_COORDINATE');
+  assert.equal([...text].slice(span.start,span.end).join(''),'59.4370, 24.7536');
+});

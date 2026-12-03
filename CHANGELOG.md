@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.1.6 (unreleased)
+## 0.1.7 (unreleased)
+
+- Recognize Russian decade and year ranges and times following dates.
+- Restore Estonian archival month inflections, common OCR variants, shared
+  month ranges without a year, and verified Julian/Gregorian date pairs.
+- Recognize historical marks and pennies, inflected ruble amounts, banknote
+  denomination lists, and business/VAT codes joined to their labels by OCR.
+- Avoid counting denominations as coordinates and reject more version and
+  punctuation lookalikes in IP recognition.
+
+## 0.1.6
 
 - Recognize wrapped year ranges, shared-month date lists and ranges, isolated
   year headings with fractional clock times, and Estonian centuries.

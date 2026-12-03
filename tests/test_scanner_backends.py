@@ -33,6 +33,7 @@ def test_python_scanner_matches_native_in_single_and_batched_mode():
         "aİ@example.org", "web@example.ee-invalid", "https://example.org/a",
         "httpſ://example.org", "www.example.org/x", "2001:db8::1", "::",
         "192.0.2.1", "192.01.2.1", "192.0.2.256", "192.0.2.1.5",
+        "versioon 1.2.3.4", "v2.3.4.5", "[::]", "[::ffff:192.0.2.128]",
         "37605030299", "37605030298", "010101-123N", "010101-123A",
         "290200A1239", "EE38 2200 2210 2014 5685", "EE38 2200 2210 2014 568K",
         "de89 3704 0044 0532 0130 00", "4111 1111 1111 1111", "4111-1111-1111-1111-5",
@@ -47,3 +48,11 @@ def test_python_scanner_matches_native_in_single_and_batched_mode():
     python, rust = PythonScanner(4), RustScanner(4)
     assert python.scan_many(texts) == rust.scan_many(texts)
     assert python.scan_many(texts) == [python.scan(text) for text in texts]
+
+
+def test_ip_addresses_exclude_version_numbers_and_bare_colons():
+    text = "🧩 v1.2.3.4 versioon 2.3.4.5; ::::; ::; IP 192.0.2.1. IPv6: [::ffff:192.0.2.128]"
+    hits = PythonScanner(1).scan(text)
+    assert [text[start:end] for start, end, kind, _ in hits if kind == "IP_ADDRESS"] == [
+        "192.0.2.1", "::ffff:192.0.2.128",
+    ]

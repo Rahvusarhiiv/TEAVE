@@ -12,6 +12,7 @@ from .historical_dates import extract_historical_dates
 from .schemas import DateSpan
 from .span_index import DisjointIntervals
 from .era_dates import era_dates, parenthetical_calendar_dates
+from .relative import relative_days
 
 LATIN = "A-Za-zÀ-ÖØ-öø-ÿĀ-ž"
 CYRILLIC = "А-Яа-яЁё"
@@ -339,6 +340,17 @@ def _numeric_dates(text: str, language: str, digits: DigitIndex) -> list[DateSpa
         r"(?P<year>\d{4}|\d{2})(?!\d)",
         flags=re.IGNORECASE,
     )
+    if language == "et":
+        archival_slash = re.compile(
+            rf"(?<![\w./])(?P<day>[0-9]{{1,2}})/(?P<month>[0-9]{{1,2}})"
+            rf"(?:[ \t]*[–—-][ \t]*(?P<short>\d{{2}})|[ \t]+(?P<long>{YEAR_NUMBER}))(?!\w)"
+        )
+        for match in digits.finditer(archival_slash):
+            year = int(match['long']) if match['long'] else _expand_year(
+                match['short'],text=text,match=match,language=language,notation='numeric')
+            span = _make_day_span(text,match,year,int(match['month']),int(match['day']),"archival-slash")
+            if span:
+                results.append(span)
     for match in digits.finditer(iso):
         span = _make_day_span(
             text,
@@ -1959,9 +1971,11 @@ def _attach_estonian_clock_times(
     result: list[DateSpan] = []
     clock = re.compile(
         r"^[ \t]*[.,]?[ \t]*(?:\r?\n[ \t]*)?"
-        r"(?:(?P<prefix>homm?ikul|õhtul|päeval)[ \t]+)?kell(?:e)?[ \t]+"
+        r"(?:algusega[ \t]+)?(?:(?P<prefix>homm?ikul|õhtul|päeval)[ \t]+)?kell(?:e)?[ \t]+"
         r"(?:(?P<fraction>kolmveerand|veerand|pool)[ \t]+)?"
         r"(?P<hour>2[0-4]|[01]?\d)(?:[.:](?P<minute>[0-5]\d))?(?![\d:]|\.\d)"
+        r"(?:[ \t]*[–—-][ \t]*(?:kell[ \t]+)?(?P<endhour>[01]?\d|2[0-3])"
+        r"[.:](?P<endminute>[0-5]\d)(?![\d:]|\.\d))?"
         r"(?:[ \t]+(?P<daypart>homm?ikul|õhtul|päeval))?(?:[ \t]+(?P<approx>paiku))?",
         flags=re.IGNORECASE,
     )
@@ -1988,13 +2002,16 @@ def _attach_estonian_clock_times(
         minute = {"veerand":15, "pool":30, "kolmveerand":45}.get(fraction, int(match['minute'] or 0))
         if fraction:
             hour = (hour - 1) % 24
+        start_time = f"{hour:02d}:{minute:02d}"
+        time_end = (f"{int(match['endhour']):02d}:{match['endminute']}" if match['endhour'] else None)
         end = item.end + match.end()
         result.append(
             replace(
                 item,
                 text=text[item.start:end],
                 end=end,
-                time=f"{hour:02d}:{minute:02d}",
+                time=start_time,
+                time_end=time_end,
                 time_approximate=bool(match['approx']),
             )
         )
@@ -2037,7 +2054,8 @@ def _attach_estonian_dayparts(text: str, dates: list[DateSpan]) -> list[DateSpan
     return result
 
 
-def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | None = None) -> list[DateSpan]:
+def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | None = None,
+                  reference_date: date | str | None = None) -> list[DateSpan]:
     if language not in MONTH_ROOTS:
         return []
     digits = DigitIndex(text, digit_starts)
@@ -2078,5 +2096,8 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
     merged = _merge_dash_date_ranges(text, merged)
     merged = _attach_numeric_clock_times(text, merged)
     if language == "ru":
-        return _attach_russian_clock_times(text, merged)
-    return _attach_estonian_dayparts(text, _attach_estonian_clock_times(text, merged)) if language == "et" else merged
+        merged = _attach_russian_clock_times(text, merged)
+    if language == "et":
+        merged = _attach_estonian_dayparts(text, _attach_estonian_clock_times(text, merged))
+    relative = relative_days(text,language,merged,reference_date)
+    return sorted((*merged,*relative),key=lambda item:item.start) if relative else merged

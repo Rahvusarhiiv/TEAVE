@@ -122,3 +122,12 @@ took 1.715 s before versus 1.696 s after (five warm runs, median). Removing
 repeated tokenizer buffer copies preserves output but model compute still
 dominates. These runs used the pinned local FP32 export, not the quantized
 browser artifact or a remote inference service.
+
+The Finnish name-form pass indexes witnessed name tokens and checks a
+bounded list of case endings instead of comparing every full name with
+every other full name. In a TeXplorer replay of 250 distinct synthetic
+`-koski` names and their `-koskilla` forms, both paths returned 250
+groups. The case-grouping pass took 240.4 ms with the old matcher and 4.2 ms
+with TEAVE (median of seven runs on the same host). This measures only the
+case-grouping pass; NER, fuzzy linking, namesake handling and lookups are
+not included.

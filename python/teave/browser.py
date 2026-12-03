@@ -5,6 +5,7 @@ Runtime (via Transformers.js), model asset access and worker lifecycle.
 """
 
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from importlib.resources import files
 import json
@@ -114,6 +115,7 @@ class BrowserAnalyzer:
                       tasks: Iterable[Task] = ("ner", "datetime", "pii"),
                       pii_text: str | None = None, device: str = "wasm", threads: int = 1,
                       reuse_windows: bool = True,
+                      reference_date: date | str | None = None,
                       progress: Callable[[str, float], None] | None = None) -> BrowserAnalysis:
         selected = frozenset(tasks)
         if selected - {"ner", "datetime", "pii"}:
@@ -180,7 +182,7 @@ class BrowserAnalyzer:
                     accelerated.append("datetime")
                 except Exception:
                     pass  # Encoding limitations, Wasm trap or memory pressure.
-            dates = tuple(extract_dates(text, lang, digit_starts=offsets))
+            dates = tuple(extract_dates(text, lang, digit_starts=offsets,reference_date=reference_date))
         if entities:
             if progress:
                 progress("Repairing model spans", .87)

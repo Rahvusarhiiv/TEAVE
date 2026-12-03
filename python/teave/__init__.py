@@ -3,10 +3,11 @@
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib.metadata import version
-from typing import Iterable, Literal
+from typing import Iterable, Literal, Sequence
 
 from ._dates.dates import extract_dates as _extract_dates
 from ._dates.schemas import DateSpan
+from ._dates.biographical import add_biographical_dates
 from ._language import Language, LanguageError, detect_language, resolve_language
 from ._ner import EntitySpan, NERBackend, OnnxNER, TransformerNER, checked_entities
 from ._pii import PII_BACKEND, PIISpan, _pii_many, default_workers, recognize_pii, redact
@@ -29,9 +30,10 @@ class Analysis:
     entities: tuple[EntitySpan, ...] = ()
 
 
-def recognize_datetimes(text: str, language: str | None = None) -> tuple[DateSpan, ...]:
-    """Recognize dates, including supported ranges and times attached to dates."""
-    return tuple(_extract_dates(text, resolve_language(text, language)))
+def recognize_datetimes(text: str, language: str | None = None, *,
+                        entities: Sequence[EntitySpan] = ()) -> tuple[DateSpan, ...]:
+    """Recognize dates; supplied PERSON spans also license attached lifespans."""
+    return add_biographical_dates(text, _extract_dates(text, resolve_language(text, language)), entities)
 
 
 @lru_cache(maxsize=1)
@@ -82,6 +84,6 @@ class Analyzer:
 
     def _combine(self, text: str, lang: Language, tasks: frozenset[Task],
                  pii: tuple[PIISpan, ...]) -> Analysis:
-        dates = tuple(_extract_dates(text, lang)) if "datetime" in tasks else ()
         entities = recognize_entities(text, lang, backend=self.ner) if "ner" in tasks else ()
+        dates = recognize_datetimes(text, lang, entities=entities) if "datetime" in tasks else ()
         return Analysis(lang, dates, pii, entities)

@@ -3,7 +3,8 @@
 export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   if(typeof parsePhoneNumberFromString!=='function')throw new TypeError('TEAVE needs a libphonenumber-compatible parser');
 
-  const CURRENCY_FAMILIES={DOLLAR:['USD','CAD','AUD','NZD','SGD','HKD'],KROON:['EEK','SEK','NOK','DKK','ISK'],RUBLE:['RUB','RUR','SUR','BYN','BYR'],MARK:['DEM','FIM','BAM']};
+  const CURRENCY_FAMILIES={DOLLAR:['USD','CAD','AUD','NZD','SGD','HKD'],KROON:['EEK','SEK','NOK','DKK','ISK'],RUBLE:['RUB','RUR','SUR','BYN','BYR'],MARK:['DEM','FIM','BAM'],
+    FRANK:['FRF','CHF','BEF','LUF','XAF','XOF']};
   const EXPLICIT_CURRENCIES=['EUR','GBP',...new Set(Object.values(CURRENCY_FAMILIES).flat())];
 
   // Restricted OCR repairs for local token grammars only. Never edit the source.
@@ -61,7 +62,9 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   function phoneCandidates(text,country='EE') {
     const output=[];
     const scan=(regex,international)=>{for(const match of text.matchAll(regex)) {
-      const labelled=PHONE_PREFIX.test(text.slice(Math.max(0,match.index-65),match.index));
+      const before=text.slice(Math.max(0,match.index-65),match.index),marker=PHONE_PREFIX.exec(before);
+      // The end of a word wrapped by OCR (e.g. aasta-\ntel) is not a label.
+      const labelled=Boolean(marker&&!/\p{L}-[ \t]*\r?\n[ \t]*$/u.test(before.slice(0,marker.index)));
       if(!international&&!labelled)continue;
       const checked=normalisePhone(match[0],country,{allowShort:labelled});
       if(checked)output.push({start:match.index,end:match.index+match[0].length,kind:'PHONE_NUMBER',source:'local-phone-plan',...checked});
@@ -126,7 +129,11 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     ['DOLLAR',String.raw`\$|dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in|s)?|dolār(?:i|u|os|s)|доллар(?:ов|а|ы|у|ами)?`],
     ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)`],
     ['MARK',String.raw`mark(?:a|ka|kaa|an|i|ades)?|мар(?:ка|ки|ок)`],
-    ...EXPLICIT_CURRENCIES.filter(code=>!['USD','EUR','GBP','EEK','FIM','RUB'].includes(code)).map(code=>[code,code]),
+    ['FRF',String.raw`Prantsuse[ \t]+frank(?:i|e|ides|idega)?|FRF`],
+    ['CHF',String.raw`Šveitsi[ \t]+frank(?:i|e|ides|idega)?|CHF`],
+    ['FRANK',String.raw`frank(?:i|e|ides|idega)?`],
+    ['HUF',String.raw`forint(?:it|i|e|ides|iga)?|HUF`],
+    ...EXPLICIT_CURRENCIES.filter(code=>!['USD','EUR','GBP','EEK','FIM','RUB','FRF','CHF'].includes(code)).map(code=>[code,code]),
   ];
   const scales=[
     [1000000000,String.raw`miljard(?:it|i)?|miljard(?:ia|in)?|miljard(?:u|i)|миллиард(?:ов|а)?|billion`],
@@ -165,7 +172,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       // A suffix already binds this currency to the preceding amount. Do not
       // steal the same sign for a longer receipt/ticket number on the next line.
       const currencyStart=match.index+(pattern===prefix?0:match[0].lastIndexOf(g.currency));
-      if(['MARK','KROON','DOLLAR','RUBLE'].includes(currency)){
+      if(Object.hasOwn(CURRENCY_FAMILIES,currency)){
         const part=shadow.project(currencyStart,currencyStart+g.currency.length);
         if(entities.some(e=>e.label==='PERSON'&&e.start<part.end&&part.start<e.end))continue;
         // Capitalised currency homonyms in a surname/given-name index are not
@@ -339,8 +346,18 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   }
 
   function recognizeStructured(text,{dates=[],entities=[],...context}={}) {
+    const dated=dates.filter(d=>Number.isSafeInteger(d.start)&&Number.isSafeInteger(d.end)&&d.start<d.end)
+      .sort((a,b)=>a.start-b.start);
+    // Both streams are sorted by codepoint offset. Use the furthest date end
+    // at this position to suppress phone candidates fully contained in a date.
+    let cursor=0,dateEnd=0;
+    const sensitive=detectSensitiveSpans(text,context).filter(span=>{
+      if(span.kind!=='PHONE_NUMBER')return true;
+      while(dated[cursor]?.start<=span.start)dateEnd=Math.max(dateEnd,dated[cursor++].end);
+      return span.end>dateEnd;
+    });
     return {
-      sensitive:[...detectSensitiveSpans(text,context),...detectDateBearingNumbers(text,dates)],
+      sensitive:[...sensitive,...detectDateBearingNumbers(text,dates)],
       money:detectMoneySpans(text,{entities}),
     };
   }

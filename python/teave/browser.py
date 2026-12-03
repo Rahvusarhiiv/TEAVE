@@ -14,11 +14,12 @@ from typing import Awaitable, Callable, Iterable
 
 from . import Analysis, Analyzer, Task, recognize_pii
 from ._language import Language, language_candidates, resolve_language
-from ._models import MODELS
+from ._models import MODELS, RAPIDO_ONNX
 from ._ner import EntitySpan, _LABELS
 from ._preprocess import join_wrapped_lines
 from ._browser_boundary import repair_subword_boundaries
 from ._dates.span_index import SpanIndex
+from ._dates.biographical import add_biographical_dates
 from ._dates.masking import date_month_mask_ranges as date_month_mask_ranges
 from ._dates.events import classify_date_cue as classify_date_cue
 
@@ -40,7 +41,7 @@ _ASSETS = {
     "et": _XLM_EXPORT,
     "lv": _XLM_EXPORT,
     "fi": ("Kansallisarkisto/finbert-ner", "70719afa0f5cc40ada29f3e8c8eb22a8e79207b0"),
-    "ru": ("paulpall/rapido-ner-entity-onnx", "47500b07d7b97097456b4bcdf83576af1de16354"),
+    "ru": (RAPIDO_ONNX.repo, RAPIDO_ONNX.revision),
 }
 _FOLDERS = {"et": "xlm-roberta-ner", "lv": "xlm-roberta-ner",
             "fi": "finbert-ner", "ru": "rapido-ner"}
@@ -50,8 +51,7 @@ def model_spec(language: Language) -> dict[str, str | int]:
     repo, commit = _ASSETS[language]
     export = f"https://huggingface.co/{repo}/resolve/{commit}/"
     if language == "ru":
-        # This is the Rapido browser/ONNX route, not the native PyTorch
-        # default. A data-only graph plus a trained CRF needs no remote code.
+        # Both routes use the same data-only graph and trained CRF.
         return {"id": _FOLDERS[language], "source": "pierre-tassel/rapido-ner-entity",
                 "revision": "f25efde00c476f568b4177da1ed1ad0a81189136",
                 "tokenizer": "sentencepiece", "decoder": "crf", "labels": 7, "asset_url": export}
@@ -165,6 +165,8 @@ class BrowserAnalyzer:
             index = SpanIndex(dates)
             non_date = [item for item in entities if not index.any_overlap(item.start, item.end)]
             entities = tuple(repair_subword_boundaries(text, non_date))
+            if "datetime" in selected:
+                dates = add_biographical_dates(text, dates, entities)
         # A caller may retain the original OCR transcription in its editor.
         pii = recognize_pii(text if pii_text is None else pii_text, lang) if "pii" in selected else ()
         return BrowserAnalysis(Analysis(lang, dates, pii, entities), execution)

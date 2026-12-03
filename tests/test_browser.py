@@ -75,6 +75,24 @@ def test_browser_can_extract_dates_and_pii_without_an_engine():
     assert result.analysis.pii[0].start == 0
 
 
+def test_browser_scanner_failure_retains_the_fallback(monkeypatch):
+    class TrappedAccelerator:
+        def digit_starts(self, text):
+            raise RuntimeError("Wasm trapped")
+
+        def pii(self, text):
+            raise RuntimeError("Wasm trapped")
+
+    async def trapped(_):
+        return TrappedAccelerator()
+
+    monkeypatch.setattr("teave.browser.browser_accelerator", trapped)
+    text = "📜 18. oktoobril 1921. info@example.org"
+    expected = asyncio.run(BrowserAnalyzer(accelerate=False).analyze(text, "et", tasks=("datetime", "pii")))
+    result = asyncio.run(BrowserAnalyzer().analyze(text, "et", tasks=("datetime", "pii")))
+    assert result == expected
+
+
 def test_wheel_has_engine_and_document_preparation():
     script = engine_source()
     assert "export function createBrowserEngine(" in script

@@ -2,12 +2,15 @@ name: Build, test and release
 on:
   pull_request:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: teave-build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   source:
@@ -50,10 +53,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Build the universal wheel without compiling Rust
+      - name: Build the optional browser accelerator
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo rustc --release --locked --target wasm32-unknown-unknown -- -C strip=symbols
+      - name: Build the universal wheel with the portable Wasm asset
         run: |
           python -m pip install build tomli-w twine
-          python tools/build_pure_wheel.py --outdir dist
+          python tools/build_pure_wheel.py --outdir dist --wasm target/wasm32-unknown-unknown/release/_native.wasm
           python -m twine check --strict dist/*-py3-none-any.whl
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -65,6 +72,8 @@ jobs:
           python -m pip install dist/*-py3-none-any.whl pytest
           python -m pytest -q
       - name: Test browser extraction rules and CRF decoding
+        env:
+          TEAVE_TEST_WASM: target/wasm32-unknown-unknown/release/_native.wasm
         run: node --test tests/*.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -2,21 +2,23 @@
 name = "teave-native"
 description = "Native pattern scanning for TEAVE"
 repository = "https://github.com/Rahvusarhiiv/TEAVE"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-only"
 publish = false
-include = ["/src/**", "/python/**", "/tests/**", "/tools/build_pure_wheel.py", "/pyproject.toml", "/LICENSE", "/README.md", "/BROWSER.md", "/RELEASING.md", "/CHANGELOG.md"]
+include = ["/src/**", "/python/**", "/tests/**", "/tools/**", "/pyproject.toml", "/LICENSE", "/README.md", "/BROWSER.md", "/PERFORMANCE.md", "/RELEASING.md", "/CHANGELOG.md"]
 
 [lib]
 name = "_native"
 crate-type = ["cdylib"]
 
 [dependencies]
+regex = "1.12"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
 rayon = "1.11"
-regex = "1.12"
 
 [profile.release]
 lto = "thin"

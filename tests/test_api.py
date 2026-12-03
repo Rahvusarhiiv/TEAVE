@@ -97,3 +97,13 @@ def test_backend_protocol_and_explicit_task_choice(monkeypatch):
     assert recognize_entities(text, "et") == (entity,)
     assert Analyzer().analyze(text, "et", tasks=("ner",)).entities == (entity,)
     assert not Analyzer().analyze(text, "et").entities  # No model needed by default.
+def test_server_process_pool_preserves_order_and_rejects_ner():
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    docs = ["📜 19. veebruaril 1902; www.example.org.", "23. juulil 1921 Tallinnas."]
+    analyzer = Analyzer(workers=2)
+    with ProcessPoolExecutor(2, mp_context=get_context("spawn")) as pool:
+        assert analyzer.analyze_many(iter(docs), "et", process_pool=pool) == analyzer.analyze_many(docs, "et")
+        with pytest.raises(ValueError, match="not NER"):
+            analyzer.analyze_many(docs, "et", tasks=("ner",), process_pool=pool)

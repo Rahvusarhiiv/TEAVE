@@ -1,12 +1,22 @@
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
-use pyo3::prelude::*;
-use rayon::prelude::*;
 use regex::Regex;
 use std::net::IpAddr;
 use std::sync::LazyLock;
 
 type Hit = (usize, usize, &'static str, &'static str);
 type Rule = (&'static str, Regex, fn(&str) -> Option<&'static str>);
+
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+
+fn ascii_digit_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let mut previous_is_digit = false;
+    text.chars().enumerate().filter_map(move |(offset, ch)| {
+        let is_digit = ch.is_ascii_digit();
+        let start = is_digit && !previous_is_digit;
+        previous_is_digit = is_digit;
+        start.then_some(offset)
+    })
+}
 
 fn syntax(_: &str) -> Option<&'static str> {
     Some("syntax")
@@ -220,43 +230,57 @@ fn ip_context(text: &str, start: usize, end: usize) -> bool {
         && (&text[start..end] != "::" || IP_UNSPECIFIED_LABEL.is_match(prefix))
 }
 
-#[pyclass(module = "teave._native")]
-struct Scanner {
-    pool: Option<rayon::ThreadPool>,
-}
+#[cfg(not(target_arch = "wasm32"))]
+mod python {
+    use super::{ascii_digit_starts, scan, Hit};
+    use pyo3::exceptions::{PyRuntimeError, PyValueError};
+    use pyo3::prelude::*;
+    use rayon::prelude::*;
 
-#[pymethods]
-impl Scanner {
-    #[new]
-    fn new(workers: usize) -> PyResult<Self> {
-        if !(1..=32).contains(&workers) {
-            return Err(PyValueError::new_err("workers must be between 1 and 32"));
+    #[pyclass(module = "teave._native")]
+    struct Scanner {
+        pool: Option<rayon::ThreadPool>,
+    }
+
+    #[pymethods]
+    impl Scanner {
+        #[new]
+        fn new(workers: usize) -> PyResult<Self> {
+            if !(1..=32).contains(&workers) {
+                return Err(PyValueError::new_err("workers must be between 1 and 32"));
+            }
+            let pool = if workers == 1 {
+                None
+            } else {
+                Some(
+                    rayon::ThreadPoolBuilder::new()
+                        .num_threads(workers)
+                        .build()
+                        .map_err(|error| PyRuntimeError::new_err(error.to_string()))?,
+                )
+            };
+            Ok(Self { pool })
         }
-        let pool = if workers == 1 {
-            None
-        } else {
-            Some(
-                rayon::ThreadPoolBuilder::new()
-                    .num_threads(workers)
-                    .build()
-                    .map_err(|error| PyRuntimeError::new_err(error.to_string()))?,
-            )
-        };
-        Ok(Self { pool })
+        fn scan(&self, py: Python<'_>, text: String) -> Vec<Hit> {
+            py.detach(|| scan(&text))
+        }
+        fn scan_many(&self, py: Python<'_>, texts: Vec<String>) -> Vec<Vec<Hit>> {
+            py.detach(|| match &self.pool {
+                Some(pool) => pool.install(|| texts.par_iter().map(|text| scan(text)).collect()),
+                None => texts.iter().map(|text| scan(text)).collect(),
+            })
+        }
     }
-    fn scan(&self, py: Python<'_>, text: String) -> Vec<Hit> {
-        py.detach(|| scan(&text))
-    }
-    fn scan_many(&self, py: Python<'_>, texts: Vec<String>) -> Vec<Vec<Hit>> {
-        py.detach(|| match &self.pool {
-            Some(pool) => pool.install(|| texts.par_iter().map(|text| scan(text)).collect()),
-            None => texts.iter().map(|text| scan(text)).collect(),
-        })
-    }
-}
 
-#[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<Scanner>()?;
-    Ok(())
+    #[pymodule]
+    fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+        module.add_class::<Scanner>()?;
+        module.add_function(wrap_pyfunction!(digit_starts, module)?)?;
+        Ok(())
+    }
+
+    #[pyfunction]
+    fn digit_starts(py: Python<'_>, text: String) -> Vec<usize> {
+        py.detach(|| ascii_digit_starts(&text).collect())
+    }
 }

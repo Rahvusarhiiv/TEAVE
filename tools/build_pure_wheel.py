@@ -13,7 +13,7 @@ import tomli_w
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build(outdir: Path) -> None:
+def build(outdir: Path, wasm: Path | None = None) -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     # Version and all runtime dependencies come from the usual native build
@@ -27,7 +27,7 @@ def build(outdir: Path) -> None:
         "project": project,
         "tool": {"setuptools": {
             "packages": {"find": {"where": ["python"], "namespaces": False}},
-            "package-data": {"teave": ["py.typed", "_pii_patterns.tsv", "_browser_*.mjs"]},
+            "package-data": {"teave": ["py.typed", "_pii_patterns.tsv", "_browser_*.mjs", "_accelerator.wasm"]},
         }},
     }
 
@@ -43,6 +43,11 @@ def build(outdir: Path) -> None:
         )
         for path in ("README.md", "LICENSE"):
             shutil.copyfile(ROOT / path, stage / path)
+        if wasm is not None:
+            with wasm.open("rb") as source:
+                if source.read(8) != b"\x00asm\x01\x00\x00\x00":
+                    raise ValueError("--wasm must be a WebAssembly v1 module")
+            shutil.copyfile(wasm, stage / "python" / "teave" / "_accelerator.wasm")
         (stage / "pyproject.toml").write_text(tomli_w.dumps(config), encoding="utf-8")
         subprocess.run(
             [sys.executable, "-m", "build", "--wheel", "--outdir", str(outdir.resolve()), workdir],
@@ -55,4 +60,6 @@ def build(outdir: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--outdir", type=Path, default=ROOT / "dist")
-    build(parser.parse_args().outdir)
+    parser.add_argument("--wasm", type=Path, help="Optional prebuilt browser accelerator; no build required")
+    args = parser.parse_args()
+    build(args.outdir, args.wasm)

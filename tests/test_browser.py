@@ -122,3 +122,18 @@ def test_date_events_keep_local_clues_in_all_languages(language, text):
     cue = classify_date_cue(text, date)
     assert cue.label == "Birth"
     assert cue.end <= date.start and cue.direction == "before"
+def test_browser_composes_an_address_after_ner_and_keeps_source_offsets():
+    from dataclasses import asdict
+    from teave import EntitySpan
+
+    source="Terve!\n\nUppsala, Valhallag. 10."
+    async def infer(request):
+        instruction=json.loads(request)
+        spans=[EntitySpan(source.index(name),source.index(name)+len(name),"LOCATION",.9,"B-LOC")
+               for name in ("Uppsala","Valhallag")]
+        return json.dumps({"dtype":"fp32","device":instruction["device"],"entities":[asdict(span) for span in spans]})
+    result=asyncio.run(BrowserAnalyzer(infer).analyze(source,"fi",tasks=("ner","datetime")))
+    address,=result.analysis.entities
+    assert result.address_spans_combined
+    assert address.canonical_text=="Uppsala, Valhallag. 10"
+    assert source[address.start:address.end]=="Uppsala, Valhallag. 10."

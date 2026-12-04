@@ -24,7 +24,8 @@ noted; when omitted, it is detected locally from the text.
 | `recognize_datetimes(text, language=None, *, entities=(), reference_date=None)` | Return dates, ranges and clocks. Relative day words use the preceding explicit calendar day or the supplied `date` / ISO date. Without either, no relative calendar date is invented. |
 | `group_names(names, language, *, attach_short=False)` | Group exact name forms in all supported languages and witnessed Finnish inflections in one pass. This does not resolve identity or distinguish namesakes; opt into unique short-name attachment only when appropriate. |
 | `recognize_pii(text, language=None)` | Return `PIISpan` candidates for email, explicit HTTP(S)/WWW URLs, IPs, phone numbers, supported personal IDs and bank/card numbers. |
-| `recognize_entities(text, language=None, *, backend=None)` | Return `EntitySpan` results for people, organisations and places. Uses the pinned local-inference backend by default; does not link identities. |
+| `recognize_entities(text, language=None, *, backend=None, combine_addresses=True)` | Return `EntitySpan` results for people, organisations and places. By default, combine source-backed postal addresses without linking identities or looking up coordinates. |
+| `combine_address_spans(text, entities, *, dates=())` | Reassemble postal address spans from existing NER results. Supply recognised dates to block a join across them. Does not run a model or query a mapping service. |
 | `redact(text, spans, *, replacement="x")` | Mask alphanumeric characters in reviewed PII spans while preserving punctuation and offsets. |
 | `NERBackend` | Protocol for custom backends: implement `recognize(text, language)`. |
 | `TransformerNER(cache_dir=None, local_files_only=False, batch_size=4, window_tokens=512, stride=64)` | Default desktop backend. Runs pinned models locally in FP32: PyTorch for Estonian, Finnish and Latvian; ONNX Runtime with the trained CRF for Russian. Constructor options are keyword-only. |
@@ -39,7 +40,7 @@ noted; when omitted, it is detected locally from the text.
 | --- | --- |
 | `Analysis` | Language and tuples of date, PII and entity results. |
 | `DateSpan` | Source text and offsets, normalized value and precision, with optional range, time, calendar and event metadata. |
-| `EntitySpan` | Source offsets, entity label, score and original model tag. |
+| `EntitySpan` | Source offsets, entity label, score and model or repair tag. Reconstructed addresses also have a `canonical_text` lookup form. |
 | `PIISpan` | Source offsets, candidate label and validation method. Does not copy the sensitive value. |
 | `Language` | Type alias for the four supported language codes. |
 | `LanguageError` | Raised when a language is unsupported or detection is uncertain. |

@@ -13,7 +13,7 @@ import math
 import re
 from typing import Awaitable, Callable, Iterable
 
-from . import Analysis, Task, recognize_pii
+from . import Analysis, Task, combine_address_spans, recognize_pii
 from ._browser_accelerator import browser_accelerator
 from ._dates.dates import extract_dates
 from ._pii import _result as finish_pii
@@ -95,6 +95,7 @@ class BrowserAnalysis:
     analysis: Analysis
     inference: dict | None = None
     accelerated_tasks: tuple[str, ...] = ()
+    address_spans_combined: bool = False
 
 
 class BrowserAnalyzer:
@@ -191,6 +192,7 @@ class BrowserAnalyzer:
             entities = tuple(repair_subword_boundaries(text, non_date))
             if "datetime" in selected:
                 dates = add_biographical_dates(text, dates, entities)
+            entities = combine_address_spans(text, entities, dates=dates)
         # A caller may retain the original OCR transcription in its editor.
         pii = ()
         if "pii" in selected:
@@ -203,4 +205,5 @@ class BrowserAnalyzer:
                     # Encoding limitations, Wasm trap or memory pressure.
                     pass
             pii = finish_pii(pii_source, lang, raw) if raw is not None else recognize_pii(pii_source, lang)
-        return BrowserAnalysis(Analysis(lang, dates, pii, entities), execution, tuple(accelerated))
+        return BrowserAnalysis(Analysis(lang, dates, pii, entities), execution, tuple(accelerated),
+                               address_spans_combined=bool(entities))

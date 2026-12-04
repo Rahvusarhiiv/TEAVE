@@ -75,6 +75,17 @@ when the worker/model is replaced; they are not saved to browser storage.
 Pass `reuse_windows=False` for inference benchmarks. The engine reports
 model-only time, tokenization time and the number of reused windows.
 
+`BrowserAnalyzer` also combines adjacent postal spans after date extraction
+and source-word repair. A combined LOCATION's offsets still select the
+original source; its `canonical_text` carries a lookup form. That does not
+geocode the address or change the OCR spelling. `address_spans_combined`
+lets frontends avoid applying the same pass again.
+
+`BrowserAnalyzer.analyze(..., reference_date="2026-12-03")` can resolve
+relative day words when the document has no preceding full calendar date.
+The frontend chooses the reference (for example the browser's local day).
+The returned temporal note discloses which anchor was used.
+
 The universal PyPI wheel bundles an optional Rust/Wasm accelerator for
 `BrowserAnalyzer`. It loads locally, once per Pyodide worker on demand, and
 uses the same date candidate index and core PII scanner as native Rust.

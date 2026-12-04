@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.1.8 (unreleased)
+## 0.1.9 (unreleased)
+
+- Add conservative `group_names` and indexed Finnish case-form matching.
+- Combine split postal addresses into source-backed LOCATION spans on
+  native Python and in the browser, with a separate address lookup string.
+- Resolve relative day words from a prior full date or explicit caller
+  reference. Recognize Estonian archival slash dates, clock ranges, and
+  crown amounts marked `kr.`.
+
+## 0.1.8
 
 - Reuse an index of numeric candidate positions across date grammars and
   reduce historical OCR normalization work while retaining source offsets.

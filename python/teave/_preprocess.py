@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from ._addresses import postal_line_break
+
 
 _PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
 _SOFT_HYPHENATED_BREAK = re.compile(
@@ -131,8 +133,23 @@ def _join_paragraph(value: str) -> tuple[str, int, int, int]:
         return match.group("left") + right
 
     value = _OCR_SPLIT_MARKER.sub(repair_ocr_split, value)
-    joined = len(_TEXT_SINGLE_BREAK.findall(value))
-    value = _TEXT_SINGLE_BREAK.sub(" ", value)
+    joined = 0
+
+    def join_text_line(match: re.Match[str]) -> str:
+        nonlocal joined
+        source = match.string
+        # Inspect only short physical lines near the boundary; large prose
+        # paragraphs should not be re-scanned for every wrap.
+        start = source.rfind("\n", max(0, match.start() - 176), match.start()) + 1
+        end = source.find("\n", match.end(), match.end() + 176)
+        if (match.start() - start <= 175 and
+                postal_line_break(source[start:match.start()],
+                                  source[match.end():end if end >= 0 else match.end()+176])):
+            return match.group(0)
+        joined += 1
+        return " "
+
+    value = _TEXT_SINGLE_BREAK.sub(join_text_line, value)
     return (
         value,
         joined + dehyphenated + marker_line_breaks,

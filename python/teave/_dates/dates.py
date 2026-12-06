@@ -111,7 +111,7 @@ ESTONIAN_ARCHIVAL_MONTHS = {
 }
 ESTONIAN_CALENDAR_MONTHS = {
     **ESTONIAN_ARCHIVAL_MONTHS,
-    1: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[1]}|(?:nääri|näri)(?:kuu|ku|k)?)",
+    1: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[1]}|(?:nääri|näri)(?:kuu(?:l|s|st|ni|ks)?|ku|k)?)",
     2: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[2]}|(?:küünla|küündla|küündl)(?:kuu|ku|k)?)",
     4: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[4]}|(?:jüri|jürri|jüüri|jüürri)(?:kuu|ku|k)?)",
     6: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[6]}|(?:jaani|jani)(?:kuu|ku|k)?)",
@@ -334,8 +334,9 @@ def _numeric_dates(text: str, language: str, digits: DigitIndex) -> list[DateSpa
         r"(?<!\d)(?P<day>0?[1-9]|[12]\d|3[01])[ \t]*[./-][ \t]*"
         r"(?P<month>0?[1-9]|1[0-2])[ \t]*[./-][ \t]*(?P<year>\d{4}|\d{2})(?!\d)"
     )
+    roman_separator = r"(?:[./-]|,(?=[ \t]*[IVXivx]))" if language == "et" else r"[./-]"
     roman = re.compile(
-        r"(?<!\d)(?P<day>0?[1-9]|[12]\d|3[01])[ \t]*[./-][ \t]*"
+        rf"(?<!\d)(?P<day>0?[1-9]|[12]\d|3[01])[ \t]*{roman_separator}[ \t]*"
         r"(?P<month>XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)[ \t]*\.?[ \t]*"
         r"(?P<year>\d{4}|\d{2})(?!\d)",
         flags=re.IGNORECASE,

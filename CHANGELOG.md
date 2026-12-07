@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+- Reassemble more archival address layouts, including post office boxes,
+  named properties and detached address fields, without merging across blank lines.
+- Recognize more Estonian date punctuation, shared days and clock ranges.
+  Standalone clocks and weekdays retain their source offsets without an inferred date.
+- Recognize historical crown and mark amounts with minor units and explicitly
+  labelled local telephone exchange numbers without guessing a modern country code.
+
 ## 0.2.0
 
 - Preserve physical line boundaries in archival postal blocks, accept more

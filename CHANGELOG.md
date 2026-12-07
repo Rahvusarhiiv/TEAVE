@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.1.9 (unreleased)
+## 0.2.0
+
+- Preserve physical line boundaries in archival postal blocks, accept more
+  international address layouts, and keep adjacent addresses separate.
+- Repair street names mislabelled as people when a street designator, building
+  number, and recognised locality corroborate the address.
+- Recognize archival Estonian dates such as `6. näärikuul 1949` and
+  `5,IV.1949`.
+
+## 0.1.9
 
 - Add conservative `group_names` and indexed Finnish case-form matching.
 - Combine split postal addresses into source-backed LOCATION spans on

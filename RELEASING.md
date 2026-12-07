@@ -35,20 +35,22 @@ workflow dispatch for validation without publishing (run it on a branch).
    not already exist before tagging the merged version. For example:
 
    ```bash
-   git fetch origin main --tags
+   teave_version=0.2.1  # Set this to the version reviewed in the release PR.
+   teave_tag="v${teave_version}"
+   git fetch --no-tags origin main
    git show origin/main:Cargo.toml
-   git ls-remote --tags origin refs/tags/v0.2.0
+   git ls-remote --tags origin "refs/tags/${teave_tag}"
    ```
 
-   When the remote tag does not exist and the manifest says `0.2.0`, run
-   `git tag -a v0.2.0 origin/main -m "TEAVE 0.2.0"` and
-   `git push origin refs/tags/v0.2.0`. If the tag already exists, inspect its
-   version with `git show v0.2.0:Cargo.toml`. Pushing the same tag again will
-   not trigger a new run. If it points to the wrong revision, coordinate with
-   a release maintainer before correcting an unpublished tag, or use a new
-   release version.
+   When the remote tag does not exist and the manifest matches the intended
+   version, run `git tag -a "$teave_tag" origin/main -m "TEAVE $teave_version"`
+   and `git push origin "refs/tags/$teave_tag"`. If the remote tag already exists,
+   inspect it with `git fetch --no-tags origin "refs/tags/$teave_tag"` and
+   `git show FETCH_HEAD:Cargo.toml`. Pushing the same tag again will not trigger
+   a new run. If it points to the wrong revision, coordinate with a release
+   maintainer before correcting an unpublished tag, or use a new release version.
 3. Check GitHub Actions, approve the environment deployment if configured, and
-   smoke-test `pip install TEAVE==0.2.0` from PyPI.
+   smoke-test `python -m pip install "TEAVE==$teave_version"` from PyPI.
 
 The publishing job alone receives OIDC rights and does not check out or execute
 repository code. Artifacts are produced and tested by separate read-only jobs.

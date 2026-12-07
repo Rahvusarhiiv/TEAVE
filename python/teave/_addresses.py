@@ -2,12 +2,14 @@
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 
 from ._ner import EntitySpan
 from ._dates.schemas import DateSpan
 from ._dates.span_index import SpanIndex
 
 _NAME = r"[^\W\d_][^\W_]*(?:[-’'][^\W_]+)*"
+_ENGLISH_STREET_WORD = rf"(?:{_NAME}|\d{{1,5}}(?:st|nd|rd|th))"
 _NUMBER = r"[0-9]{1,6}(?:[ ]?[A-Za-z](?!\w))?(?:[ \t]*[-–][ \t]*[0-9]{1,5}[A-Za-z]?)?"
 _STREET_ENDING = (
     r"(?:gatan|gat\.|g\.|vägen|torget|allee|str\.?|straße|strasse|st\.|ave\.|avenue|street|rd\.|road"
@@ -21,7 +23,7 @@ _STREET = re.compile(
     # Number-first addresses (English or French), including the explicit OCR
     # pattern 'number. Name, et.,' only when a country tail corroborates it.
     rf"|{_NUMBER}\.?[ \t]+(?:(?:rue|rte\.|avenue|boulevard)[ \t]+{_NAME}(?:[ \t]+{_NAME}){{0,3}}"
-    rf"|(?:{_NAME}[ \t]+){{0,5}}(?:Ave\.|Avenue|St\.|Street|Rd\.|Road)"
+    rf"|(?:{_ENGLISH_STREET_WORD}[ \t]+){{0,5}}(?:Ave\.|Avenue|St\.|Street|Rd\.|Road)"
     rf"|(?P<ocr>{_NAME}[ \t]*,[ \t]*(?:[a-z]t|s[a-z])\.))"
     # Street-first addresses with attached or separate designators.
     rf"|(?:(?:{_NAME}[ \t]+){{0,3}}(?:[^\W\d_]{{2,45}}{_STREET_ENDING}|{_NAME}[ \t]+{_STREET_ENDING})"
@@ -51,6 +53,7 @@ _COUNTRY = re.compile(
     r"United Kingdom|United States))\.?\s*$"
 )
 _DATED_FIELD = re.compile(r"\b(?:1[789]|20)\d{2}\b|\d{1,2}[./]\d{1,2}[./]\d{2,4}")
+_PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t]*\r?\n(?:[ \t]*\r?\n)*")
 
 
 def _locality(value: str) -> bool:
@@ -90,14 +93,34 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
     Dates and overlapping entity types block joins, except a mislabelled
     street name backed by a street designator, building number and locality.
     """
-    spans = tuple(entities)
+    spans_list=[]
+    for item in entities:
+        if item.label!="LOCATION":
+            spans_list.append(item)
+            continue
+        value=text[item.start:item.end]
+        breaks=list(_PARAGRAPH_BREAK.finditer(value))
+        if not breaks:
+            spans_list.append(item)
+            continue
+        # A model prediction covering two physical paragraphs is not one
+        # address. Keep the witnessed fragments, not its stitched label.
+        start=0
+        for end,next_start in [*(b.span() for b in breaks),(len(value),len(value))]:
+            piece=value[start:end]
+            if piece.strip() and any(c.isalpha() for c in piece):
+                spans_list.append(replace(item,start=item.start+start+len(piece)-len(piece.lstrip()),
+                                          end=item.start+start+len(piece.rstrip()),canonical_text=None))
+            start=next_start
+    spans = tuple(spans_list)
     places = [item for item in spans
               if item.label == "LOCATION" and item.raw_label != "ADDRESS_RECONSTRUCTION"]
     if not places:
         return spans
     index = SpanIndex(spans)
     location_index = SpanIndex(places)
-    date_index = SpanIndex(dates)
+    date_parts=[part for item in dates for part in (getattr(item,"components",()) or ((item.start,item.end),))]
+    date_index = SpanIndex(date_parts,start=lambda p:p[0],end=lambda p:p[1])
     lines = list(_LINE.finditer(text))
     added, consumed = [], set()
 
@@ -145,7 +168,7 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
         if bare and not (tail and location_index.any_overlap(line.start()+b,line.end())
                          or previous_local and _COUNTRY.search(previous[0]) or district):
             continue
-        if site and (len(location_index.overlaps(*line.span())) < 2 or not _locality(value[site.end():])):
+        if site and (not location_index.any_overlap(*line.span()) or not _locality(value[site.end():])):
             continue
         left, right = line.start()+(len(value)-len(value.lstrip())), line.end()
         # If NER included the field label, the replacement still consumes the
@@ -202,7 +225,8 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
                                     value[a:b], re.I)
             if explicit:
                 street_name = tuple(line.start()+a+offset for offset in explicit.span('name'))
-        if not members or (len(parts)<2 and not (prefix and match)) or not permitted(left,right,street_name=street_name):
+        complete_street=match and not match["ocr"] and not re.fullmatch(_BOX,match[0],re.I)
+        if not members or (len(parts)<2 and not complete_street) or not permitted(left,right,street_name=street_name):
             continue
         # A city can be repeated on adjacent lines. Keep both in the
         # highlighted source but only once in the canonical query.

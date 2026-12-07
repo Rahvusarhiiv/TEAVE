@@ -33,8 +33,8 @@ def parenthetical_calendar_dates(text, month_roots):
     roots = '|'.join(root for _, root in month_roots)
     month = rf'(?:{roots})[^\W\d_]*\.?'
     pattern = re.compile(rf'(?<!\d)(?P<old>\d{{1,2}})\.?\s+(?P<om>{month})\s*'
-        rf'\(\s*(?P<new>\d{{1,2}})\.?\s+(?P<nm>{month})\s+'
-        rf'(?:u\.?\s*k\.?\s*j\.?|new\s+style|n\.?\s*s\.?)\s*\)\s*'
+        rf'\(\s*(?P<new>\d{{1,2}})\.?\s+(?P<nm>{month})\s*'
+        rf'(?:(?P<style>u\.?\s*k\.?\s*j\.?|new\s+style|n\.?\s*s\.?))?\s*\)\s*'
         rf'(?P<year>1\d{{3}}|20\d{{2}})(?!\d)', re.I)
     def number(value):
         return next((n for n, root in month_roots if re.match(rf'^(?:{root})', value, re.I)), None)
@@ -52,5 +52,5 @@ def parenthetical_calendar_dates(text, month_roots):
             continue
         results.append(DateSpan(match[0], new.isoformat(), 'day', match.start(), match.end(),
             'parenthetical-old-new-calendar', alternatives=(old.isoformat(), new.isoformat()),
-            calendar='dual_old_new', temporal_note=f'Explicit new-style date; verified {offset}-day Julian/Gregorian offset. Old style: {old.isoformat()}.'))
+            calendar='dual_old_new', temporal_note=f'Paired dates match the {offset}-day Julian/Gregorian offset. Old style: {old.isoformat()}.'))
     return results

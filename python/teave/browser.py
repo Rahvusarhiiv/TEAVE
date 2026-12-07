@@ -187,7 +187,8 @@ class BrowserAnalyzer:
         if entities:
             if progress:
                 progress("Repairing model spans", .87)
-            index = SpanIndex(dates)
+            date_parts=[part for d in dates for part in (d.components or ((d.start,d.end),))]
+            index = SpanIndex(date_parts,start=lambda p:p[0],end=lambda p:p[1])
             non_date = [item for item in entities if not index.any_overlap(item.start, item.end)]
             entities = tuple(repair_subword_boundaries(text, non_date))
             if "datetime" in selected:

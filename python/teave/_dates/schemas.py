@@ -28,3 +28,6 @@ class DateSpan:
     event_category: str = ""
     event_emoji: str = ""
     category_sources: tuple[str, ...] = ()
+    # Absolute code-point ranges of value-bearing endpoints when a duration
+    # crosses prose. Empty means the entire contiguous span is the value.
+    components: tuple[tuple[int, int], ...] = ()

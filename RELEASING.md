@@ -28,13 +28,27 @@ workflow dispatch for validation without publishing (run it on a branch).
 
 ## Each release
 
-1. Update the version once in `Cargo.toml` (maturin derives Python metadata).
-   Refresh `Cargo.lock` with `cargo check` and update `CHANGELOG.md` in the same PR.
-2. After CI and review, merge the PR. From an up-to-date main, create and push
-   the matching tag, e.g. `git tag -a v0.1.0 -m "TEAVE 0.1.0"` and
-   `git push origin v0.1.0`.
+1. Update the version in `Cargo.toml`. Both maturin and the universal wheel
+   builder derive Python package metadata from it. Refresh `Cargo.lock` with
+   `cargo check` and update `CHANGELOG.md` in the same PR.
+2. After CI and review, merge the PR. Fetch main and check that the tag does
+   not already exist before tagging the merged version. For example:
+
+   ```bash
+   git fetch origin main --tags
+   git show origin/main:Cargo.toml
+   git ls-remote --tags origin refs/tags/v0.2.0
+   ```
+
+   When the remote tag does not exist and the manifest says `0.2.0`, run
+   `git tag -a v0.2.0 origin/main -m "TEAVE 0.2.0"` and
+   `git push origin refs/tags/v0.2.0`. If the tag already exists, inspect its
+   version with `git show v0.2.0:Cargo.toml`. Pushing the same tag again will
+   not trigger a new run. If it points to the wrong revision, coordinate with
+   a release maintainer before correcting an unpublished tag, or use a new
+   release version.
 3. Check GitHub Actions, approve the environment deployment if configured, and
-   smoke-test `pip install TEAVE==0.1.0` from PyPI.
+   smoke-test `pip install TEAVE==0.2.0` from PyPI.
 
 The publishing job alone receives OIDC rights and does not check out or execute
 repository code. Artifacts are produced and tested by separate read-only jobs.

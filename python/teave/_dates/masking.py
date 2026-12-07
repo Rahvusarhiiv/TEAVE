@@ -1,4 +1,4 @@
-"""Value-bearing month spans within dates already recognised by the parser.
+"""Value-bearing month and weekday spans in recognised calendar mentions.
 
 Offsets are relative to the date's exact processed-text slice, in Python
 codepoints. The browser projects them to the original text before display.
@@ -11,7 +11,7 @@ from functools import lru_cache
 import re
 
 from .dates import (MONTH_ROOTS, ROMAN_MONTHS, ESTONIAN_CALENDAR_MONTHS,
-                    ESTONIAN_AMBIGUOUS_MONTH)
+                    ESTONIAN_AMBIGUOUS_MONTH, _ET_WEEKDAY)
 from .historical_dates import _month_number, _shadow_text
 from .schemas import DateSpan
 
@@ -32,9 +32,9 @@ def date_month_mask_ranges(item: DateSpan, language: str) -> tuple[tuple[int, in
     values = (item.normalized, item.range_end, *item.alternatives)
     months = {int(match[1]) for value in values if value
               and (match := re.match(r'^(?:\d{4}-|--)(\d{2})', value))}
+    ranges = [m.span() for m in _ET_WEEKDAY.finditer(item.text)] if language == "et" else []
     if not months:
-        return ()
-    ranges = []
+        return tuple(ranges)
     if language == 'et' and '\n' in item.text:
         # A month stem recognised across an OCR wrap is still one value.
         # The editor masks the letters and leaves the line break intact.

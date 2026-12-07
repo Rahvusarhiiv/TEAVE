@@ -33,6 +33,13 @@ def entities(source, names, label="LOCATION"):
      ("Geislingen/Steige","Württemberg","Deutschland"),("Schlosshalde 35-3","U.S. Zone","D.P. Camp")),
     ("Deer Park side W. L. A. Haniton Clyst. Excter.\nEngland.",
      ("Haniton Clyst","Excter","England"),("Deer Park side","England")),
+    ("Gävle 3.\nGävle-Karskär",("Gävle","Gävle-Karskär"),("Gävle 3","Gävle-Karskär")),
+    ("Box 51\nMullsjö",("Mullsjö",),("Box 51","Mullsjö")),
+    ("Norrahammar, Box 278-A.",("Norrahammar",),("Box 278-A","Norrahammar")),
+    ("Box 204\nÖstrand",("Östrand",),("Box 204","Östrand")),
+    ("Rua Alabastro 428\nasuk. Brasiilia.\nSao Paolo",("Sao Paolo",),("Rua Alabastro 428","Sao Paolo")),
+    ("Stallgärden.\nKatrineholm.",("Stallgärden","Katrineholm"),("Stallgärden","Katrineholm")),
+    ("Solhemsgat. 20, 17,\nKumla\nN 12 B",("Solhemsgat","Kumla"),("Solhemsgat. 20","Kumla","N 12 B")),
 ])
 def test_source_postal_block_keeps_numbers_and_places(source,names,contains):
     tag,=combine_address_spans(source,entities(source,names))
@@ -96,6 +103,22 @@ def test_browser_preparation_preserves_physical_postal_breaks(source):
     from teave.browser import prepare_text
 
     assert prepare_text(source)==source
+
+
+def test_address_field_label_is_not_part_of_the_value():
+    source="Aadr. Gimmerstavägen 23r.b.,"
+    tag,=combine_address_spans(source,entities(source,("Aadr. Gimmerstavägen",)))
+    assert source[tag.start:tag.end]=="Gimmerstavägen 23r.b."
+
+
+@pytest.mark.parametrize(("source","names"),[
+    ("Forsbergsgatan 5 III\nMalmö\n\n\nAugsburg",("Forsbergsgatan","Malmö","Augsburg")),
+    ("Alvsjõ 2\n\n\nGoteborg",("Alvsjõ","Goteborg")),
+    ("Boras\n\n\nHultafors",("Boras","Hultafors")),
+])
+def test_postal_groups_never_bridge_blank_lines(source,names):
+    tags=combine_address_spans(source,entities(source,names))
+    assert len(tags)==2 and not any("\n\n" in source[tag.start:tag.end] for tag in tags)
 
 
 def test_original_location_spans_can_still_be_requested_from_native_ner():

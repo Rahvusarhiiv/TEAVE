@@ -44,6 +44,23 @@ test('forint and franc word forms preserve amount, surface and ambiguity',()=>{
   ]);
 });
 
+test('historical crown and mark amounts include their minor units',()=>{
+  const text='📄 arwele kr 25. Nimetatud 12 mrk. 50 p.; üks kroon 80; 470 krooni\n86 sendi';
+  const rows=analyzer.detectMoneySpans(text);
+  assert.deepEqual(rows.map(r=>[[...text].slice(r.start,r.end).join(''),r.amounts[0]]),[
+    ['kr 25','25'],['12 mrk. 50 p.','12.50'],['üks kroon 80','1.80'],['470 krooni\n86 sendi','470.86'],
+  ]);
+});
+
+test('labelled historical exchange numbers are not assigned a modern country code',()=>{
+  const text='📞 telefonil: Västerås 35508, kuid Viide: Västerås 44404';
+  const [hit]=analyzer.detectSensitiveSpans(text).filter(r=>r.kind==='PHONE_NUMBER');
+  assert.equal(hit.normalised_phone,'35508');
+  assert.equal(hit.validation,'labelled-local-exchange');
+  assert.equal(hit.phone_country,undefined);
+  assert.equal([...text].slice(hit.start,hit.end).join(''),'35508');
+});
+
 test('historical amounts and note denominations stay distinct from food weights and coordinates',()=>{
   const amounts=['tasuks päewaraha 3 mk. ja riide kulu\n1 mk. päema','ehk 3000-rublalise trahwiga',
     'on 1 mark 20 penni toobi eest','kui 6 naela leiba, 1 nael wõid ja 1 nael worsti'].join('; ');

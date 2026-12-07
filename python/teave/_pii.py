@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from functools import lru_cache
 import os
+import re
 from typing import Sequence
 
 import phonenumbers
@@ -19,6 +20,11 @@ else:
     PII_BACKEND = "rust"
 
 _REGIONS = {"et": "EE", "fi": "FI", "lv": "LV", "ru": "RU"}
+_LOCAL_EXCHANGE = re.compile(
+    r"(?<!\w)(?:[Tt]elefon(?:il|inumber)?|[Tt]el\.?|[Pp]hone|[Pp]uhelin)\s*:[ \t]*"
+    r"(?:[A-ZÀ-Þ][^\W\d_]*(?:['’\-][^\W\d_]+)*[ \t]+){1,3}"
+    r"(?P<number>\d{4,6})(?!\w|[.,/-]\d)"
+)
 _NativeRow = tuple[int, int, str, str]
 
 
@@ -47,6 +53,11 @@ def _result(text: str, language: Language, raw: list[_NativeRow]) -> tuple[PIISp
     for phone in phonenumbers.PhoneNumberMatcher(text, _REGIONS[language], leniency=phonenumbers.Leniency.VALID):
         if not occupied.any_overlap(phone.start, phone.end):
             spans.append(PIISpan(phone.start, phone.end, "PHONE_NUMBER", "numbering-plan"))
+    occupied = SpanIndex(spans)
+    for match in _LOCAL_EXCHANGE.finditer(text):
+        start, end = match.span("number")
+        if not occupied.any_overlap(start, end):
+            spans.append(PIISpan(start, end, "PHONE_NUMBER", "labelled-local-exchange"))
     return tuple(sorted(spans, key=lambda span: (span.start, span.end, span.label)))
 
 

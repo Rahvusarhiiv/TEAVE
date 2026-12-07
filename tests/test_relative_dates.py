@@ -19,11 +19,12 @@ def test_archival_clock_and_slash_date(source,value,start,end):
 
 def test_relative_date_uses_preceding_explicit_day_not_previous_relative_day():
     source="18. septembril 1949. Homme on koosolek. Täna\nerakorraliselt suletakse büroo kell 16.00."
-    previous,tomorrow,today=recognize_datetimes(source,"et",reference_date="2026-12-03")
+    previous,tomorrow,today,clock=recognize_datetimes(source,"et",reference_date="2026-12-03")
     assert [item.normalized for item in (previous,tomorrow,today)]==["1949-09-18","1949-09-19","1949-09-18"]
     assert today.time=="16:00"
     assert today.text=="Täna"
     assert "preceding explicit date" in today.temporal_note
+    assert clock.precision == "time" and clock.time == today.time
 
 
 @pytest.mark.parametrize(("lang","source","expected"),[
@@ -38,5 +39,6 @@ def test_relative_reference_option_never_reads_system_time(lang,source,expected)
 
 
 def test_clock_in_next_sentence_is_not_attributed_to_relative_day():
-    span,=recognize_datetimes("Täna kokkulepe. Uks läheb kinni kell 16.00.","et",reference_date="2026-12-03")
+    span,clock=recognize_datetimes("Täna kokkulepe. Uks läheb kinni kell 16.00.","et",reference_date="2026-12-03")
     assert span.time is None
+    assert clock.precision == "time" and clock.time == "16:00"

@@ -6,7 +6,7 @@ from typing import Literal
 class DateSpan:
     text: str
     normalized: str
-    precision: Literal["day", "month", "year", "ambiguous_day"]
+    precision: Literal["day", "month", "year", "ambiguous_day", "time", "weekday"]
     start: int
     end: int
     pattern: str

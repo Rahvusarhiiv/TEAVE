@@ -13,8 +13,9 @@ _STREET_ENDING = (
     r"(?:gatan|gat\.|g\.|vägen|torget|allee|str\.?|straße|strasse|st\.|ave\.|avenue|street|rd\.|road"
     r"|tn\.?|tänav|tee|plats|pst\.?|katu|tie|iela|улица|ул\.)"
 )
-_BOX = r"(?:P\.?[ \t]*O\.?[ \t]*BOX|Post[ \t]*Office[ \t]*Box)[ \t]+[0-9]{1,6}[A-Za-z]?"
-_UNIT = r"(?:[.]?[ \t]+(?:[A-Z][ \t]+)?(?:[IVX]{1,5}|[0-9]{1,2}\.[IVX]{1,5})(?!\w))?"
+_BOX = r"(?:P\.?[ \t]*O\.?[ \t]*BOX|Post[ \t]*Office[ \t]*Box|Box)[ \t]+[0-9]{1,6}(?:-?[A-Za-z](?!\w))?"
+_UNIT = r"(?:[.]?[ \t]+(?:[A-Z][ \t]+)?(?:[IVX]{1,5}|[0-9]{1,2}\.[IVX]{1,5})(?!\w)|\.[a-z]\.(?!\w))?"
+_ADDRESS_HEAD = re.compile(r"(?i)^[ \t]*(?:aadr\.|aadress?|adress|address)[:. \t]+")
 _STREET = re.compile(
     rf"(?<!\w)(?:{_BOX}"
     # Number-first addresses (English or French), including the explicit OCR
@@ -23,7 +24,8 @@ _STREET = re.compile(
     rf"|(?:{_NAME}[ \t]+){{0,5}}(?:Ave\.|Avenue|St\.|Street|Rd\.|Road)"
     rf"|(?P<ocr>{_NAME}[ \t]*,[ \t]*(?:[a-z]t|s[a-z])\.))"
     # Street-first addresses with attached or separate designators.
-    rf"|(?:{_NAME}[ \t]+){{0,3}}(?:[^\W\d_]{{2,45}}{_STREET_ENDING}|{_NAME}[ \t]+{_STREET_ENDING})"
+    rf"|(?:(?:{_NAME}[ \t]+){{0,3}}(?:[^\W\d_]{{2,45}}{_STREET_ENDING}|{_NAME}[ \t]+{_STREET_ENDING})"
+    rf"|(?:Rua|Avenida)[ \t]+(?:{_NAME}[ \t]+){{0,3}}{_NAME})"
     rf"[ \t]+{_NUMBER}{_UNIT})(?!\w)", re.I,
 )
 _BARE_STREET = re.compile(rf"^[ \t]*(?P<street>{_NAME}[ \t]+{_NUMBER})(?=[ \t]*(?:[,;.]|$))")
@@ -37,6 +39,8 @@ _POSTAL_NOTE = re.compile(
     r"(?i)\b(?:Besatzungszone|occupation[ \t]+zone|"
     r"(?:[A-Z]\.?[ \t]*){1,4}[ \t]+zone|D\.?[ \t]*P\.?[ \t]*camp)\.?[ \t]*$"
 )
+_POSTAL_CONTINUATION = re.compile(r"(?i)^\s*(?:asuk\.\s+[^\W\d_]+|N\s+\d{1,3}\s+[A-Z])\.?$")
+_NAMED_PROPERTY = re.compile(r"(?i)^\s*[^\W\d_]{2,}(?:gården|gärden)\.\s*$")
 _NAMED_SITE = re.compile(rf"^[ \t]*{_NAME}[ \t]+{_NAME}[ \t]+(?:site|side)\b", re.I)
 _LINE = re.compile(r"[^\r\n]+")
 _TOKEN = re.compile(r"[\w’'-]+")
@@ -115,11 +119,14 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
         if len(value)>175:
             continue
         numbered = bool(re.search(r"[0-9]",value))
-        match = _STREET.search(value) if numbered else None
+        prefix = _ADDRESS_HEAD.match(value)
+        floor = prefix.end() if prefix else 0
+        match = _STREET.search(value, floor) if numbered else None
         bare = _BARE_STREET.match(value) if numbered and not match else None
         unnumbered = _UNNUMBERED_ROAD.fullmatch(value) if not (match or bare) else None
         site = _NAMED_SITE.match(value) if not (match or bare or unnumbered) else None
-        if not (match or bare or unnumbered or site):
+        property_name = _NAMED_PROPERTY.fullmatch(value) if not (match or bare or unnumbered or site) else None
+        if not (match or bare or unnumbered or site or property_name):
             continue
         if not location_index.any_overlap(lines[max(0,i-1)].start(),lines[min(len(lines)-1,i+4)].end()):
             continue
@@ -127,26 +134,36 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
         previous_local = previous and _locality(previous[0]) and location_index.any_overlap(*previous.span())
         a,b = (match.span() if match else bare.span("street") if bare
                else unnumbered.span() if unnumbered else (0,len(value)))
-        before, tail = value[:a].strip(" \t,;"), value[b:].strip(" \t,;.")
-        if (before and (not _locality(before) or not re.search(r"[,;][ \t]*$",value[:a]))) or (tail and not _locality(tail)):
+        before, tail = value[floor:a].strip(" \t,;"), value[b:].strip(" \t,;.")
+        if (before and (not _locality(before) or not re.search(r"[,;][ \t]*$",value[floor:a]))) or (tail and not (_locality(tail) or _NUMBER_LINE.fullmatch(tail))):
             continue
         # A suffixless street requires an independently tagged locality and
         # either a comma or a preceding international postal header.
+        district = bare and i+1 < len(lines) and adjacent(line,lines[i+1]) and (
+            location_index.any_overlap(*line.span()) and location_index.any_overlap(*lines[i+1].span())
+            and lines[i+1][0].lstrip().casefold().startswith(value[a:b].split()[0].casefold()+"-"))
         if bare and not (tail and location_index.any_overlap(line.start()+b,line.end())
-                         or previous_local and _COUNTRY.search(previous[0])):
+                         or previous_local and _COUNTRY.search(previous[0]) or district):
             continue
         if site and (len(location_index.overlaps(*line.span())) < 2 or not _locality(value[site.end():])):
             continue
         left, right = line.start()+(len(value)-len(value.lstrip())), line.end()
+        # If NER included the field label, the replacement still consumes the
+        # entire model prediction but highlights only the actual value.
+        highlight_left = line.start()+floor if prefix else left
         parts = [piece for piece in (before, value[a:b].strip(" \t,"), tail) if piece]
         foreign_country = bool(_COUNTRY.search(tail))
-        if previous is not None and not before and permitted(*previous.span()):
+        if previous is not None and not before and not prefix and permitted(*previous.span()):
             local = previous[0].strip(" \t,.")
             # A country at the end of another address does not belong to the
             # next block. A country in a tagged city/header line may.
+            next_is_local = (i+1 < len(lines) and adjacent(line,lines[i+1])
+                             and _locality(lines[i+1][0]) and location_index.any_overlap(*lines[i+1].span()))
             if (previous_local and (not _COUNTRY.search(local) or "," in local)
+                    and (not next_is_local or "," in local or local.casefold()==lines[i+1][0].strip(" \t,.").casefold())
                     or match and _POSTAL_PREFIX.fullmatch(local)):
                 left=previous.start()+(len(previous[0])-len(previous[0].lstrip()))
+                highlight_left=left
                 parts.insert(0,local)
                 foreign_country |= bool(_COUNTRY.search(local))
         following=line
@@ -155,7 +172,7 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
             if not adjacent(following,next_line) or not permitted(*next_line.span()):
                 break
             row=next_line[0].strip(" \t,.")
-            note = bool(_POSTAL_NOTE.search(row)) and not _LEADING_NUMBER.match(row)
+            note = bool(_POSTAL_NOTE.search(row) or _POSTAL_CONTINUATION.fullmatch(row)) and not _LEADING_NUMBER.match(row)
             if unnumbered and j+1 < len(lines) and not detached_number and not foreign_country and (
                     _NUMBER_LINE.fullmatch(row) and not _DATED_FIELD.search(row)
                     and adjacent(next_line,lines[j+1]) and _locality(lines[j+1][0])
@@ -185,14 +202,17 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
                                     value[a:b], re.I)
             if explicit:
                 street_name = tuple(line.start()+a+offset for offset in explicit.span('name'))
-        if not members or len(parts)<2 or not permitted(left,right,street_name=street_name):
+        if not members or (len(parts)<2 and not (prefix and match)) or not permitted(left,right,street_name=street_name):
             continue
         # A city can be repeated on adjacent lines. Keep both in the
         # highlighted source but only once in the canonical query.
         unique={}
         for part in parts:
             unique.setdefault(part.casefold().rstrip('.'),part)
-        added.append(EntitySpan(left,right,"LOCATION",max(item.score for item in members),
+        highlight_right = right
+        if prefix and right == line.end() and not tail:
+            highlight_right = line.start()+b
+        added.append(EntitySpan(highlight_left,highlight_right,"LOCATION",max(item.score for item in members),
                                 "ADDRESS_RECONSTRUCTION",canonical_text=", ".join(unique.values())))
         consumed.update(map(id,index.overlaps(left,right)))
     if not added:

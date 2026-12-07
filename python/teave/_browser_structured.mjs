@@ -36,7 +36,8 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   ];
 
 
-  const PHONE_PREFIX=/(?<![\p{L}\p{N}])(?:kontakttelefon|lauatelefon|telefon(?:inumber)?|tel|telephone|phone|mobile|mobiil|mob|puhelin(?:numero)?|tālrunis|telefons|телефон|мобильный)(?:[ \t]+(?:nr\.?|number|nro))?[ \t:,.=-]{0,8}$/iu;
+  const PHONE_PREFIX=/(?<![\p{L}\p{N}])(?:kontakttelefon|lauatelefon|telefon(?:inumber|il)?|tel|telephone|phone|mobile|mobiil|mob|puhelin(?:numero)?|tālrunis|telefons|телефон|мобильный)(?:[ \t]+(?:nr\.?|number|nro))?[ \t:,.=-]{0,8}$/iu;
+  const LOCAL_EXCHANGE=/(?<!\p{L})(?:[Tt]elefon(?:il|inumber)?|[Tt]el\.?|[Pp]hone|[Pp]uhelin)\s*:[ \t]*(?:\p{Lu}[\p{L}'’-]*[ \t]+){1,3}(\d{4,6})(?![\p{L}\d]|[.,/\-]\d)/gu;
   const countryForLanguage=language=>({et:'EE',fi:'FI',lv:'LV',ru:'RU'}[language]||'EE');
   // Eesti numeratsiooniplaan, 01.05.2025. Structure only: no allocation/owner
   // verification and no checksum. Seven-digit mobile ranges are §20 exceptions.
@@ -71,6 +72,11 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     }};
     scan(/(?<![\p{L}\p{N}])(?:\+|00)\d(?:[ ()-]{0,3}\d){5,16}(?![\p{L}\p{N}]|[ ()-]{0,3}\d)/gu,true);
     scan(/(?<![\p{L}\p{N}])\d(?:[ ()-]{0,3}\d){2,11}(?![\p{L}\p{N}]|[ ()-]{0,3}\d)/gu,false);
+    for(const match of text.matchAll(LOCAL_EXCHANGE)){
+      const end=match.index+match[0].length,start=end-match[1].length;
+      if(!output.some(s=>s.start<end&&start<s.end))output.push({start,end,kind:'PHONE_NUMBER',
+        source:'local-phone-exchange',normalised_phone:match[1],phone_type:'historical-local',validation:'labelled-local-exchange'});
+    }
     return output;
   }
 
@@ -131,8 +137,8 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     ['RUB',String.raw`RUB`],
     ['RUBLE',String.raw`rubl(?:alise(?:st|le|ks|ga)?|alised|aline|alisi|a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rubļ(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|Rbl\.?`],
     ['DOLLAR',String.raw`\$|dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in|s)?|dolār(?:i|u|os|s)|доллар(?:ов|а|ы|у|ами)?`],
-    ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)|kruunu(?:a|n|ja|issa|lla|ksi)?|kr\.`],
-    ['MARK',String.raw`mark(?:a|ka|kaa|an|i|ades)?|mk\.?|мар(?:ка|ки|ок)`],
+    ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)|kruunu(?:a|n|ja|issa|lla|ksi)?|kr\.?`],
+    ['MARK',String.raw`mark(?:a|ka|kaa|an|i|ades)?|m(?:rk|k)\.?|мар(?:ка|ки|ок)`],
     ['FRF',String.raw`Prantsuse[ \t]+frank(?:i|e|ides|idega)?|FRF`],
     ['CHF',String.raw`Šveitsi[ \t]+frank(?:i|e|ides|idega)?|CHF`],
     ['FRANK',String.raw`frank(?:i|e|ides|idega)?`],
@@ -153,7 +159,11 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const quantity=String.raw`(?<first>${number})(?:${gap}(?<firstScale>${scale})(?!\p{L}))?(?:${gap}[–—-]${gap}(?<last>${number})(?:${gap}(?<lastScale>${scale})(?!\p{L}))?)?`;
   const suffix=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])${quantity}${gap}(?:-(?=rublali))?(?<currency>${unit})(?![\p{L}\p{N}])`,'giu');
   const prefix=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<currency>${unit})(?!\p{L})${gap}${quantity}(?:\.[–-](?!\d))?(?![\p{L}\p{N}]|[,.][ \t]*\d)`,'giu');
-  const pennyTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}penn(?:i|it|in|isiä)?(?!\p{L})`,'iyu');
+  const pennyTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}(?:penn(?:i|it|in|isiä)?|p\.)(?!\p{L})`,'iyu');
+  const centTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}(?:send(?:i|id|iga)?|s\.)(?!\p{L})`,'iyu');
+  const bareCentTail=/[ \t]+(?<minor>\d{2})(?=[ \t]*(?:[,;.!?](?!\d)|$))(?!(?:\.[ \t]*aasta))/iyu;
+  const writtenAmounts=['null','üks','kaks','kolm','neli','viis','kuus','seitse','kaheksa','üheksa'];
+  const spelledKroon=new RegExp(String.raw`(?<!\p{L})(?<whole>${writtenAmounts.join('|')})[ \t]+(?<currency>kroon(?:i)?)(?!\p{L})`,'giu');
   const noteValue=String.raw`(?:\d{1,3}(?:\.\d{3}){1,3}|\d{1,12})`;
   const denominations=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<values>${noteValue}(?:\s*,\s+${noteValue}){1,30}\s+ja\s+${noteValue})\s+(?<currency>margali(?:sed|si|se(?:id|te)?)|Ida[ -]?marga\s+suuruses)(?!\p{L})`,'giu');
 
@@ -186,16 +196,28 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
         // amounts. No dictionary of personal names is needed.
         if(/^\p{Lu}\p{Ll}+$/u.test(g.currency)&&(/\p{Lu}[\p{L}-]+,[ \t]*$/u.test(shadow.text.slice(Math.max(0,currencyStart-80),currencyStart))||/^[ \t]*,[ \t]*\p{Lu}\p{Ll}/u.test(shadow.text.slice(currencyStart+g.currency.length,currencyStart+g.currency.length+80))))continue;
       }
-      if(pattern===prefix&&(matches.some(m=>m.currency_start===currencyStart)||/^mk\.?$/i.test(g.currency)))continue;
+      if(pattern===prefix&&(matches.some(m=>m.currency_start===currencyStart)||/^m(?:rk|k)\.?$/i.test(g.currency)))continue;
       let end=match.index+match[0].length,amounts=values.map(decimal);
-      if(pattern===suffix&&['MARK','FIM'].includes(currency)&&!g.last&&!g.firstScale&&/^\d{1,12}$/.test(amounts[0]??'')){
-        pennyTail.lastIndex=end;
-        const pennies=pennyTail.exec(shadow.text);
-        if(pennies){amounts=[`${amounts[0]}.${pennies.groups.minor.padStart(2,'0')}`];end=pennies.index+pennies[0].length;}
+      const minorTail=['MARK','FIM'].includes(currency)?pennyTail:/^krooni?$/i.test(g.currency)?centTail:null;
+      if(pattern===suffix&&minorTail&&!g.last&&!g.firstScale&&/^\d{1,12}$/.test(amounts[0]??'')){
+        minorTail.lastIndex=end;
+        const minor=minorTail.exec(shadow.text);
+        if(minor){amounts=[`${amounts[0]}.${minor.groups.minor.padStart(2,'0')}`];end=minor.index+minor[0].length;}
       }
       matches.push({start:match.index,end,currency_start:currencyStart,kind:'MONEY',source:'local-money-pattern',
         validation:'explicit-currency',currency,currency_text:g.currency,amounts,
         number_texts:values,multipliers:factors});
+    }
+    for(const match of shadow.text.matchAll(spelledKroon)){
+      const {whole,currency}=match.groups;
+      const boundary=match.index+match[0].length;
+      centTail.lastIndex=bareCentTail.lastIndex=boundary;
+      const minor=centTail.exec(shadow.text)||bareCentTail.exec(shadow.text);
+      if(!minor)continue;
+      const value=`${writtenAmounts.indexOf(whole.toLowerCase())}.${minor.groups.minor.padStart(2,'0')}`;
+      matches.push({start:match.index,end:minor.index+minor[0].length,currency_start:boundary-currency.length,
+        kind:'MONEY',source:'local-money-pattern',validation:'explicit-currency',currency:'KROON',
+        currency_text:currency,amounts:[value],number_texts:[value],multipliers:[1]});
     }
     for(const match of shadow.text.matchAll(denominations)){
       const numbers=match.groups.values.match(new RegExp(noteValue,'g'));

@@ -52,6 +52,11 @@ _LATVIAN_NUMBERED_STREET = re.compile(
     r"(?:№|N[ore]\.?|N[º°])[ \t]*(?P<number>\d{1,5})(?:[ \t]*,[ \t]*(?:dz|dzīv)\.[ \t]*\d{1,5})?",
     re.I,
 )
+_ESTONIAN_NUMBERED_STREET = re.compile(
+    rf"(?<!\w)(?P<name>{_NAME})[ \t]+(?:uul\.?|uulitsa(?:l)?)[ \t]+"
+    r"(?:№|N(?:o|r)?\.?)[ \t]*(?P<number>\d{1,5}[a-z]?(?:-\d{1,5}[a-z]?)?)(?!\w)",
+    re.I,
+)
 _TOKEN = re.compile(r"[\w’'-]+")
 _LOCALITY_PUNCT = re.compile(r"[\w\s.,/()'’\-–]+")
 _COUNTRY = re.compile(
@@ -152,6 +157,26 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
         added.append(replace(witnessed[0],start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",
                              canonical_text=" ".join(match[0].split())))
         consumed.update(id(item) for item in witnessed)
+
+    for match in _ESTONIAN_NUMBERED_STREET.finditer(text):
+        start,end=match.span()
+        witnessed=location_index.overlaps(*match.span("name"))
+        if not witnessed:
+            continue
+        nearby=location_index.overlaps(max(0,start-48),start)
+        locality=next((item for item in reversed(nearby)
+                       if item.end<=start and _locality(text[item.start:item.end])
+                       and re.fullmatch(r"(?:[ \t]*,[ \t]*|[ \t]+)",text[item.end:start])),None)
+        if locality:
+            start=locality.start
+        if not permitted(start,end):
+            continue
+        canonical=f'{match["name"]} tänav {match["number"]}'
+        if locality:
+            canonical+=f', {text[locality.start:locality.end]}'
+        added.append(replace(witnessed[0],start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",
+                             canonical_text=canonical))
+        consumed.update(id(item) for item in location_index.overlaps(start,end))
 
     for i, line in enumerate(lines):
         value = line[0]

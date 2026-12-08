@@ -97,7 +97,7 @@ def reject_roster_dates(text, dates):
     return [d for d in dates if not (
         d.normalized.startswith("--") and d.precision=="day" and
         (d.end<=entries.get(d.start,-1)
-         or (re.fullmatch(r"\d{1,2}\.\s+Jaan", d.text)
+         or (re.fullmatch(r"\d{1,2}\.\s+(?:Jaan|Mart)", d.text)
              and re.match(r"[ \t]+[A-ZÀ-Ž][^\W\d_]+", text[d.end:d.end+60]))
          or (re.fullmatch(r"(?i)\d{1,2}\.\s+heina",d.text) and
              re.match(r"[ \t]+ja\s+[^\d.!?\n]{2,65}:",text[d.end:d.end+75])))

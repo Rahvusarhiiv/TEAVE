@@ -137,7 +137,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     ['RUBLE',String.raw`rubl(?:alise(?:st|le|ks|ga)?|alised|aline|alisi|a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rub(?:ļ|l)(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|r(?:ub|bl)\.?`],
     ['RUB',String.raw`RUB`],
     ['DOLLAR',String.raw`\$|dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in|s)?|dolār(?:i|u|os|s)|доллар(?:ов|а|ы|у|ами)?`],
-    ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)|kruunu(?:a|n|ja|issa|lla|ksi)?|kr\.?`],
+    ['KROON',String.raw`kroon(?:i(?:ne|se|sed|des|ga)?)?|kron(?:a|or|er)|kruunu(?:a|n|ja|issa|lla|ksi)?|kr\.?`],
     ['MARK',String.raw`(?:Suomen[ \t]+)?mar(?:g(?:ani|alise(?:st|le|ga|ks)?|alised|aline|ast|ale|aga|a)|k(?:kaan|kaa|koja|ka|an|a|i|ades)?)|m(?:rg|rk|k)\.?|мар(?:ка|ки|ок)`],
     ['FRF',String.raw`Prantsuse[ \t]+frank(?:i|e|ides|idega)?|FRF`],
     ['CHF',String.raw`Šveitsi[ \t]+frank(?:i|e|ides|idega)?|CHF`],
@@ -166,7 +166,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const suffix=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])${quantity}(?:\.[–-]?(?=\s))?${gap}(?:-(?=(?:rubl|marg)ali))?(?<currency>${unit})(?![\p{L}\p{N}])`,'giu');
   const prefix=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<currency>${unit})(?!\p{L})${gap}${quantity}(?:\.[–-](?!\d))?(?![\p{L}\p{N}]|[,.][ \t]*\d)`,'giu');
   const pennyTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}(?:penn(?:i|it|in|isiä)?|p\.)(?!\p{L})`,'iyu');
-  const kopeck=String.raw`(?:kop\.|kopik(?:at|a|ad|as)|kapeik(?:as|u|ām)|коп(?:\.|еек|ейк[аиу]))`;
+  const kopeck=String.raw`(?:kopp?ik(?:at|ad|as|a)?|kop\.?|kapeik(?:as|u|ām)|коп(?:\.|еек|ейк[аиу]))`;
   const santim=String.raw`(?:sant[īi]m(?:s|i|u|iem|os)|sant\.)`;
   const kopeckTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}${kopeck}(?!\p{L})`,'iyu');
   const santimTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}${santim}(?!\p{L})`,'iyu');
@@ -202,7 +202,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const repeatSource=String.raw`(?:\(\s*\d+(?:[.,]\d+)*\s*\)|/\s*\d+(?:[.,]\d+)*\s*/)`;
   const wordGap=String.raw`[ \t\u00a0]{0,8}(?:\r?\n[ \t\u00a0]{0,8})?`;
   const betweenWords=String.raw`${wordGap}(?:(?:-|${repeatSource})${wordGap})?`;
-  const writtenMoney=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<head>(?:${historicWord})(?:${betweenWords}(?:${historicWord})){0,8})(?!\p{L})(?:${wordGap}(?<repeat>${repeatSource}))?${wordGap}(?<unit>kroon(?:i)?|mar(?:k|ga))(?!\p{L})`,'giu');
+  const writtenMoney=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<head>(?:${historicWord})(?:${betweenWords}(?:${historicWord})){0,8})(?!\p{L})(?:${wordGap}(?<repeat>${repeatSource}))?${wordGap}(?<unit>kroon(?:i)?|mar(?:k|ga)|rubla)(?!\p{L})`,'giu');
   function writtenValue(value){
     const folded=value.toLowerCase().replace(/w/g,'v').replace(/vii+s/g,'viis').replace(new RegExp(repeatSource,'g'),'');
     const parts=folded.match(new RegExp(numberWord,'g'))||[];
@@ -237,9 +237,9 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       }
       if(pattern===prefix&&(matches.some(m=>m.currency_start===currencyStart)||/^(?:m(?:rg|rk|k)|sch)\b(?!\.)$/i.test(g.currency)))continue;
       let end=match.index+match[0].length,amounts=values.map(v=>/^Suomen\s/i.test(g.currency)&&/^\d{1,3}(?:,\d{3})+$/.test(v)
-        ?v.replaceAll(',',''):decimal(v,/^(?:margani|Suomen\s)/i.test(g.currency)));
+        ?v.replaceAll(',',''):decimal(v,/^(?:margani|Suomen\s|krooni(?:ne|se))$/i.test(g.currency)||/^Suomen\s/i.test(g.currency)));
       let resolvedCurrency=currency;
-      const minorTail=['MARK','FIM'].includes(currency)?pennyTail:currency==='RUBLE'?kopeckTail:
+      const minorTail=['MARK','FIM'].includes(currency)?pennyTail:['RUBLE','RUB'].includes(currency)?kopeckTail:
         currency==='LATS'?santimTail:currency==='X-GBP-LSD'?britishPenceTail:/^(?:krooni?|kr\.?)$/i.test(g.currency)?centTail:null;
       if(pattern===suffix&&minorTail&&!g.last&&!g.firstScale&&/^\d{1,12}$/.test(amounts[0]??'')){
         minorTail.lastIndex=end;
@@ -294,15 +294,17 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       if(!whole)continue;
       const witness=repeat||head.match(new RegExp(repeatSource))?.[0];
       if(witness&&Number(witness.replace(/\D/g,''))!==whole)continue;
-      const currency=/^kroo/i.test(unit)?'KROON':'MARK',tail=currency==='KROON'?centTail:pennyTail;
+      const currency=/^kroo/i.test(unit)?'KROON':/^rub/i.test(unit)?'RUBLE':'MARK';
+      const tail=currency==='KROON'?centTail:currency==='RUBLE'?kopeckTail:pennyTail;
       let end=match.index+match[0].length,amount=String(whole);
       tail.lastIndex=end;
       const minor=tail.exec(shadow.text);
       if(minor){
         end=minor.index+minor[0].length;amount+=`.${minor.groups.minor.padStart(2,'0')}`;
       }
-      const printed=/^[ \t]*\([ \t]*(?:kr\.?|mk\.)[ \t]+(\d+[,.]\d{1,2})[ \t]*\)/iu.exec(shadow.text.slice(end,end+50));
-      if(printed&&Number(printed[1].replace(',','.'))===Number(amount))end+=printed[0].length;
+      const printed=/^[ \t]*\([ \t]*(kr\.?|mk\.|rub\.?)\s+(\d+(?:[,.]\d{1,2})?)[ \t]*\)/iu.exec(shadow.text.slice(end,end+50));
+      const sameUnit=printed&&/^(?:kr|mk|rub)/i.exec(printed[1])[0].toLowerCase()===({KROON:'kr',MARK:'mk',RUBLE:'rub'})[currency];
+      if(sameUnit&&Number(printed[2].replace(',','.'))===Number(amount))end+=printed[0].length;
       matches.push({...historicalRow(match,amount,unit,currency),end,number_texts:[head],validation:'written-currency-amount'});
     }
     if(language==='fi')for(const match of shadow.text.matchAll(finnishColonPrice)){

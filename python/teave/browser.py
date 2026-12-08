@@ -21,7 +21,7 @@ from ._language import Language, language_candidates, resolve_language
 from ._models import MODELS, RAPIDO_ONNX
 from ._ner import EntitySpan, _LABELS
 from ._preprocess import join_wrapped_lines
-from ._browser_boundary import repair_subword_boundaries
+from ._browser_boundary import repair_institution_boundaries, repair_subword_boundaries
 from ._dates.span_index import SpanIndex
 from ._dates.biographical import add_biographical_dates
 from ._dates.masking import date_month_mask_ranges as date_month_mask_ranges
@@ -190,7 +190,7 @@ class BrowserAnalyzer:
             date_parts=[part for d in dates for part in (d.components or ((d.start,d.end),))]
             index = SpanIndex(date_parts,start=lambda p:p[0],end=lambda p:p[1])
             non_date = [item for item in entities if not index.any_overlap(item.start, item.end)]
-            entities = tuple(repair_subword_boundaries(text, non_date))
+            entities = repair_institution_boundaries(text,repair_subword_boundaries(text, non_date),lang)
             if "datetime" in selected:
                 dates = add_biographical_dates(text, dates, entities)
             entities = combine_address_spans(text, entities, dates=dates)

@@ -13,7 +13,7 @@ _ENGLISH_STREET_WORD = rf"(?:{_NAME}|\d{{1,5}}(?:st|nd|rd|th))"
 _NUMBER = r"[0-9]{1,6}(?:[ ]?[A-Za-z](?!\w))?(?:[ \t]*[-–][ \t]*[0-9]{1,5}[A-Za-z]?)?"
 _STREET_ENDING = (
     r"(?:gatan|gat\.|g\.|vägen|torget|allee|str\.?|straße|strasse|st\.|ave\.|avenue|street|rd\.|road"
-    r"|tn\.?|tänav|tee|plats|pst\.?|katu|tie|iela|улица|ул\.)"
+    r"|esplanaden|tn\.?|tänav|tee|plats|pst\.?|katu|tie|iel[āa]|улица|ул\.)"
 )
 _BOX = r"(?:P\.?[ \t]*O\.?[ \t]*BOX|Post[ \t]*Office[ \t]*Box|Box)[ \t]+[0-9]{1,6}(?:-?[A-Za-z](?!\w))?"
 _UNIT = r"(?:[.]?[ \t]+(?:[A-Z][ \t]+)?(?:[IVX]{1,5}|[0-9]{1,2}\.[IVX]{1,5})(?!\w)|\.[a-z]\.(?!\w))?"
@@ -45,6 +45,13 @@ _POSTAL_CONTINUATION = re.compile(r"(?i)^\s*(?:asuk\.\s+[^\W\d_]+|N\s+\d{1,3}\s+
 _NAMED_PROPERTY = re.compile(r"(?i)^\s*[^\W\d_]{2,}(?:gården|gärden)\.\s*$")
 _NAMED_SITE = re.compile(rf"^[ \t]*{_NAME}[ \t]+{_NAME}[ \t]+(?:site|side)\b", re.I)
 _LINE = re.compile(r"[^\r\n]+")
+# A local postal suffix with explicit street and apartment markers. NFKC
+# expands № to No, so accept both without modifying source coordinates.
+_LATVIAN_NUMBERED_STREET = re.compile(
+    rf"(?<!\w)(?P<street>{_NAME}[ \t]*(?:\r?\n[ \t]*)?iel[āa])[ \t]*(?:\r?\n[ \t]*)?"
+    r"(?:№|N[ore]\.?|N[º°])[ \t]*(?P<number>\d{1,5})(?:[ \t]*,[ \t]*(?:dz|dzīv)\.[ \t]*\d{1,5})?",
+    re.I,
+)
 _TOKEN = re.compile(r"[\w’'-]+")
 _LOCALITY_PUNCT = re.compile(r"[\w\s.,/()'’\-–]+")
 _COUNTRY = re.compile(
@@ -136,6 +143,15 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
                         or street_name and item.label == "PERSON"
                         and street_name[0] <= item.start < item.end <= street_name[1])
                    and id(item) not in consumed for item in rows)
+
+    for match in _LATVIAN_NUMBERED_STREET.finditer(text):
+        start,end=match.span()
+        witnessed=location_index.overlaps(start,end)
+        if not witnessed or not permitted(start,end):
+            continue
+        added.append(replace(witnessed[0],start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",
+                             canonical_text=" ".join(match[0].split())))
+        consumed.update(id(item) for item in witnessed)
 
     for i, line in enumerate(lines):
         value = line[0]

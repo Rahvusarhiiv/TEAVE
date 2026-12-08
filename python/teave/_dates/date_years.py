@@ -11,7 +11,7 @@ TWO_DIGIT_YEAR_PIVOT = 30
 # Productive case/number endings, not a list of document-specific phrases.
 # The one OCR typo is bounded to the whole word and an explicit year context.
 # Accept a physical wrap inside an inflected year word even without OCR cleanup.
-ESTONIAN_YEAR_WORD = r"(?:aasta(?:(?:-[ \t]*\r?\n[ \t]*)?(?:tesse|isse|test|telt|teta|teks|teni|tena|tega|tele|ile|ilt|iks|ist|sse|tes|tel|te|id|is|il|st|le|lt|ks|ni|na|ta|ga|d|t|s|l))?|aatal)"
+ESTONIAN_YEAR_WORD = r"(?:aas(?:-?[ \t]*\r?\n[ \t]*)?ta(?:(?:-[ \t]*\r?\n[ \t]*)?(?:tesse|isse|test|telt|teta|teks|teni|tena|tega|tele|ile|ilt|iks|ist|sse|tes|tel|te|id|is|il|st|le|lt|ks|ni|na|ta|ga|d|t|s|l))?|aast\.|aatal)"
 YEAR_NUMBER = r"(?:1\d{3}|20\d{2}|21\d{2})"
 # Permit one physical wrap, never skip a blank paragraph or arbitrary words.
 YEAR_GAP = r"[ \t]*(?:\r?\n[ \t]*)?"
@@ -85,7 +85,9 @@ def labelled_years(text: str, language: str) -> list[DateSpan]:
         return results
     before, after, duration, enumeration, alternative = _year_patterns(language)
     ranges = [(match, match['separator']) for match in duration.finditer(text)
-              if match['prefix'] or match['suffix']]
+              if (match['prefix'] or match['suffix']) and not (
+                  language=='et' and not match['prefix'] and re.search(
+                     r"(?<!\w)(?:nr\.?|№|N)\s*$", text[max(0,match.start()-16):match.start()]))]
     if language == "fi":
         ranges.extend((match, "") for match in _FINNISH_UNTIL.finditer(text))
     for match, separator in sorted(ranges, key=lambda row: row[0].start()):

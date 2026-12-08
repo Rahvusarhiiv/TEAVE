@@ -2,7 +2,7 @@
 name = "teave-native"
 description = "Native pattern scanning for TEAVE"
 repository = "https://github.com/Rahvusarhiiv/TEAVE"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-only"

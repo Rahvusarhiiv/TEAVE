@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4
+
+- Parse compact, wrapped and spelled-out Estonian dates, same-year intervals,
+  archival month qualifiers, and year-bearing register identifiers more safely.
+- Recognise archival written and repeated money, Finnish markka denominations,
+  and Latvian lats, clocks, institution names and address markers.
+
 ## 0.2.3
 
 - Parse archival Estonian dates with old weekday spellings, AM/PM markers,

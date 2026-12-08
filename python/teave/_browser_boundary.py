@@ -7,6 +7,23 @@ from ._ner import EntitySpan
 
 
 _SOURCE_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+_LV_COURT_SUFFIX=re.compile(r"[ \t]+(?:apgabalties|rajonties|pilsētas[ \t]+ties)(?:a|as|ai|u|ā)\b",re.I)
+
+
+def repair_institution_boundaries(text, entities, language):
+    """Recover a named Latvian court when NER tagged only its locality."""
+    if language!="lv":
+        return tuple(entities)
+    index=SpanIndex(entities)
+    rows=[]
+    for row in entities:
+        if (row.label=="LOCATION" and text[row.start:row.start+1].isupper()
+                and (suffix:=_LV_COURT_SUFFIX.match(text,row.end))
+                and not index.any_overlap(row.end,suffix.end())):
+            row=replace(row,end=suffix.end(),label="ORGANIZATION",raw_label="SOURCE_INSTITUTION_BOUNDARY_REPAIR",
+                        canonical_text=None)
+        rows.append(row)
+    return tuple(rows)
 
 
 def repair_subword_boundaries(text: str, entities: list[EntitySpan]) -> list[EntitySpan]:

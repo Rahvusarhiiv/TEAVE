@@ -4,6 +4,36 @@ import {createStructuredAnalyzer} from '../python/teave/_browser_structured.mjs'
 
 const analyzer=createStructuredAnalyzer(()=>undefined);
 
+test('written and repeated archival amounts, ending dots and minor units',()=>{
+  const rows=[
+    ['tasuks 461. kr. millest','461','KROON'],
+    ['üks tuhat /1050/ viiiskümmend krooni','1050','KROON'],
+    ['wiiesaja tuhande (500,000) marga suuruses','500000','MARK'],
+    ['wõlga 100.000 m. nende','100000','MARK'],
+    ['Üüriraha mk. 7000. aastas','7000','MARK'],
+    ['Tempelmaks 25 senti','0.25','CENT'],
+    ['Üürihinnaga 720.- krooni\naastas','720','KROON'],
+    ['ühetuhande kolmesaja\nkuuekümne (1360) krooni','1360','KROON'],
+    ['seitsmekümne-\nwiie tuhande /75.000/ marga eest','75000','MARK'],
+    ['1. kr 13 ööri tund','1.13','SEK'],
+    ['kolmkümmend üks (31) krooni 62 senti','31.62','KROON'],
+    ['24 m. 40 penni','24.40','MARK'],
+    ['nelisada kolmteistkümmend (413) krooni 98 senti','413.98','KROON'],
+    ['ükstuhat kuusteistkümmend\nkrooni 28 senti (Kr. 1016,28)','1016.28','KROON'],
+  ];
+  for(const [text,amount,code] of rows){
+    const got=analyzer.detectMoneySpans(text);
+    assert.deepEqual(got.map(r=>[r.amounts[0],r.currency]),[[amount,code]],text);
+  }
+  assert.deepEqual(analyzer.detectMoneySpans('latid on 36 m. pikad'),[]);
+});
+
+test('Finnish and Latvian gazette monetary formats',()=>{
+  const fi=analyzer.detectMoneySpans('5,000 Suomen markkaa; 1,000 Suomen markkaa; 500 Suomen markkaa; 100 Suomen markkaa',{language:'fi'});
+  assert.deepEqual(fi.map(x=>[x.amounts[0],x.currency_region]),[['5000','FI'],['1000','FI'],['500','FI'],['100','FI']]);
+  assert.deepEqual(analyzer.detectMoneySpans('novērtēta par Ls 6800.',{language:'lv'}).map(x=>[x.currency,x.amounts[0]]),[['LATS','6800']]);
+});
+
 test('historical denominations, subunits and ranges retain the source span',()=>{
   const examples=[
     ['liitrihinnaks -- 25 m.','25 m.','MARK',[25]],

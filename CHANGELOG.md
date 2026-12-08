@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.3
+
+- Parse archival Estonian dates with old weekday spellings, AM/PM markers,
+  inflected deadline fields, academic/financial years, and wrapped ranges.
+- Recognise abbreviations from Finnish and Latvian legal-gazette OCR, and
+  retain source spans for historical monetary fractions, minor units and ranges.
+
 ## 0.2.2
 
 - Recognize archival date lists, split office hours, and verified paired

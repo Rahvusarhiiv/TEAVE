@@ -4,6 +4,40 @@ import {createStructuredAnalyzer} from '../python/teave/_browser_structured.mjs'
 
 const analyzer=createStructuredAnalyzer(()=>undefined);
 
+test('historical denominations, subunits and ranges retain the source span',()=>{
+  const examples=[
+    ['liitrihinnaks -- 25 m.','25 m.','MARK',[25]],
+    ['rahatrahwiga kuni 10.000 mar-\ngani','10.000 mar-\ngani','MARK',[10000]],
+    ['200—5000 mar-\ngalise','200—5000 mar-\ngalise','MARK',[200,5000]],
+    ['500 mar-\ngast kuni 3.000 margani otsekoheste','500 mar-\ngast kuni 3.000 margani','MARK',[500,3000]],
+    ['79 m.\n10 p.','79 m.\n10 p.','MARK',[79.1]],
+    ['1 m. Soome hõberaha','1 m.','MARK',[1]],
+    ['2 Poola ¾ rub. hõberaha','¾ rub.','RUBLE',[.75]],
+    ['15 kop.','15 kop.','RUBLE',[.15]],
+    ['½ kop.','½ kop.','RUBLE',[.005]],
+    ['30 rub. 75 kop.','30 rub. 75 kop.','RUBLE',[30.75]],
+    ['1 rubla 5 kop. Wene','1 rubla 5 kop.','RUBLE',[1.05]],
+    ['93 Rootsi ööri','93 Rootsi ööri','SEK',[.93]],
+    ['2 sch. Inglise hõberaha','2 sch.','X-GBP-LSD',[2/20]],
+    ['1 sch. 8 d. Inglise waskraha','1 sch. 8 d.','X-GBP-LSD',[(1+8/12)/20]],
+    ['2½ Inglise waskraha à ½ d.','½ d.','X-GBP-LSD',[.5/240]],
+    ['12 lati 50 santīmu','12 lati 50 santīmu','LATS',[12.5]],
+  ];
+  for(const [text,surface,code,amount] of examples){
+    const source='📄 '+text;
+    assert.deepEqual(analyzer.detectMoneySpans(source).map(row=>[[...source].slice(row.start,row.end).join(''),row.currency,row.amounts.map(Number)]),
+      [[surface,code,amount]],text);
+  }
+  assert.deepEqual(analyzer.detectMoneySpans('pikkus 20 m.; 2 d.; 1 Inglise Viktoria hõberaha sch.'),[]);
+});
+
+test('recognise Finnish archival price notation without applying it to other languages',()=>{
+  const text='palkkaa 10,800: mk., ikäkorotaksia 500: mk.';
+  const {money}=analyzer.recognizeStructured(text,{language:'fi'});
+  assert.deepEqual(money.map(r=>[r.amounts[0],r.currency_region]),[['10800','FI'],['500','FI']]);
+  assert.deepEqual(analyzer.recognizeStructured(text,{language:'et'}).money,[]);
+});
+
 test('rules repair OCR whitespace without losing original Unicode offsets',()=>{
   const text='📄 35, 15 EUR; www.euas.\neu.';
   const {money,sensitive}=analyzer.recognizeStructured(text);

@@ -51,12 +51,12 @@ MONTH_ROOTS: dict[str, list[tuple[int, str]]] = {
         (1, r"janvār"),
         (2, r"februār"),
         (3, r"mārt|mart"),
-        (4, r"aprīl"),
+        (4, r"apr[īi]l"),
         (5, r"maij"),
         (6, r"jūnij"),
         (7, r"jūlij"),
-        (8, r"august"),
-        (9, r"septembr"),
+        (8, r"august|aug(?=\.)"),
+        (9, r"septembr|sept(?=\.)"),
         (10, r"oktobr"),
         (11, r"novembr"),
         (12, r"decembr"),
@@ -96,8 +96,8 @@ ROMAN_MONTHS = {
 # one vocabulary rather than guessing which words in a date contain its value.
 ESTONIAN_ARCHIVAL_MONTHS = {
     1: r"(?:jaanuar|januar|janvar)(?:i(?:l|s|st|ni|ga)?)?",
-    2: r"(?:veebruar|vebruar|webruar|webrur|februar|febr)(?:i(?:l|s|st|ni|ga)?)?",
-    3: r"(?:märts|marts|mart)(?:i(?:l|s|st|ni|ga)?)?",
+    2: r"(?:(?:veebruar|weebruar|vebruar|webruar|webrur|februar|febr)(?:i(?:l|s|st|ni|ga)?)?|[vw]eeb\.)",
+    3: r"(?:märts|marts|mä[ \t]+ts|mart)(?:i(?:l|s|st|ni|ga)?)?",
     4: r"(?:aprill|april)(?:i(?:l|s|st|ni|ga)?)?",
     5: r"mai(?:l|s|st|ni|ga)?",
     6: r"(?:juuni|juni)(?:l|s|st|ni|ga)?",
@@ -142,7 +142,7 @@ _COMPACT_ROMAN_DATE = re.compile(
     r"\d{1,2}\.(?:XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\.?[ \t]*\d{2}",
     flags=re.IGNORECASE,
 )
-_ESTONIAN_THIS_YEAR = r"[ \t]+s[ \t]*\.[ \t]*a\.(?!\w)"
+_ESTONIAN_THIS_YEAR = rf"(?=\s){YEAR_GAP}s[ \t]*\.[ \t]*a\.?(?!\w)"
 
 
 def _named_month_word(month: int, root: str, language: str, alphabet: str) -> str:
@@ -534,7 +534,7 @@ def _finnish_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
 
     results: list[DateSpan] = []
     day = r"(?P<day>0?[1-9]|[12]\d|3[01])"
-    day_word = rf"päi[vw][{LATIN}]*"
+    day_word = rf"(?:päi[vw][{LATIN}]*|p:[ \t]*n[äa])"
     year = r"(?P<year>1\d{3}|20\d{2}|21\d{2})"
     for month, root in MONTH_ROOTS["fi"]:
         month_word = rf"(?:{root})[{LATIN}]*"
@@ -546,7 +546,7 @@ def _finnish_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
                 flags=re.IGNORECASE,
             ),
             re.compile(
-                rf"(?<!\d){day}[ \t]*\.?(?:[ \t]+{day_word})[ \t]+"
+                rf"(?<!\d){day}[ \t]*[.,]?(?:[ \t]*{day_word})[ \t]+"
                 rf"{month_word}(?:[ \t]*,)?(?:[ \t]+{year})?"
                 rf"(?:[ \t]*(?:vuonna|v\.?))?(?![{LATIN}])",
                 flags=re.IGNORECASE,
@@ -578,7 +578,7 @@ def _shared_month_day_ranges(text: str, language: str, digits: DigitIndex) -> li
         pattern = re.compile(
             rf"(?<!\d)(?P<first>0?[1-9]|[12]\d|3[01])"
             rf"[ \t]*\.?[ \t]*(?P<separator>[/–—-])[ \t]*"
-            rf"(?P<second>0?[1-9]|[12]\d|3[01])[ \t]*(?:\.[ \t]*|(?=[ \t\r\n]){YEAR_GAP})"
+            rf"(?P<second>0?[1-9]|[12]\d|3[01])[ \t]*(?:\.{YEAR_GAP}|(?=[ \t\r\n]){YEAR_GAP})"
             rf"{month_word}(?:[ \t]*\.)?"
             rf"(?:(?:[ \t]*,)?(?=[ \t\r\n]){YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)"
             rf"(?:{YEAR_SEPARATOR}{YEAR_WORD['et']}(?!\w))?)?",
@@ -926,7 +926,7 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
     for month, root in same_year_months.items():
         same_year_pattern = re.compile(
             rf"(?<!\d)(?P<day>0?[1-9]|[12]\d|3[01])[ \t]*\.[ \t]+"
-            rf"(?:{root})(?=\s){YEAR_GAP}s[ \t]*\.[ \t]*a[ \t]*\.",
+            rf"(?:{root})\.?(?=\s){YEAR_GAP}s[ \t]*\.[ \t]*a\.?(?!\w)",
             flags=re.IGNORECASE,
         )
         for match in digits.finditer(same_year_pattern):
@@ -942,6 +942,21 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
                 results.append(span)
 
     for month, root in MONTH_ROOTS["et"]:
+        # A labelled deadline can follow either year-first or month-first
+        # registry layouts. Restrict the day-word and marker to calendar forms.
+        archival_word = _named_month_word(month, root, "et", LATIN)
+        day_fields = (rf"{archival_word}{field_gap}kuu(?:l)?{field_gap}"
+                      rf"(?P<day>0?[1-9]|[12]\d|3[01])\.?{field_gap}"
+                      rf"päe(?:v|w)(?:al|ani)(?!\w)")
+        for expression in (
+            rf"(?<!\w)(?P<year>{YEAR_NUMBER}){YEAR_SEPARATOR}{YEAR_WORD['et']}(?!\w){field_gap}{day_fields}",
+            rf"(?<!\w){day_fields}(?=\s){field_gap}(?P<year>{YEAR_NUMBER})"
+            rf"(?:{YEAR_SEPARATOR}{YEAR_WORD['et']}(?!\w))?",
+        ):
+            for match in re.finditer(expression, text, re.I):
+                if span := _make_day_span(text, match, int(match['year']), month,
+                                          int(match['day']), 'estonian-month-day-fields'):
+                    results.append(span)
         labelled = re.compile(
             rf"(?<!\d)(?P<year>1\d{{3}}|20\d{{2}}|21\d{{2}})"
             rf"[ \t]*\.?[ \t]*aasta(?:l)?{field_gap}"
@@ -1918,9 +1933,30 @@ def _merge_estonian_duration_ranges(
         # endpoint belongs to this clause, not the next unrelated year mention.
         if re.search(r"\b\d{4}\b|[.!?][ \t\n]+[A-ZÀ-Ž]", gap):
             continue
-        first_value = _date_value_start(first.normalized)
-        second_value = _date_value_start(second.normalized)
-        if first_value is None or second_value is None or first_value > second_value:
+        start_value, end_value = first.normalized, second.normalized
+        note = ""
+        if (start_value.startswith("--") and end_value.startswith("--")
+                and re.fullmatch(r"\s+kuni\s+", gap, re.I)
+                and first.text.rstrip(".").casefold().endswith("st")
+                and second.text.rstrip(".").casefold().endswith("ni")):
+            for anchor in reversed(available[:index]):
+                local = text[anchor.end:first.start]
+                if len(local) > 500 or re.search(r"\r?\n[ \t]*\r?\n", local):
+                    break
+                if not anchor.range_end and re.fullmatch(r"[12]\d{3}(?:-\d\d){0,2}", anchor.normalized):
+                    year = int(anchor.normalized[:4])
+                    lo = _normalized(year, int(start_value[2:4]), int(start_value[-2:]))
+                    hi = _normalized(year, int(end_value[2:4]), int(end_value[-2:]))
+                    if lo and hi and lo <= hi:
+                        start_value, end_value = lo, hi
+                        note = "Year inferred from the preceding date in the same paragraph."
+                    break
+            ordered = start_value <= end_value
+        else:
+            first_value = _date_value_start(start_value)
+            second_value = _date_value_start(end_value)
+            ordered = first_value is not None and second_value is not None and first_value <= second_value
+        if not ordered:
             continue
         precision = (
             "day"
@@ -1939,15 +1975,16 @@ def _merge_estonian_duration_ranges(
         paired.append(
             DateSpan(
                 text=text[first.start : second.end],
-                normalized=first.normalized,
+                normalized=start_value,
                 precision=precision,
                 start=first.start,
                 end=second.end,
                 pattern="estonian-duration",
                 time=first.time,
-                range_end=second.normalized,
+                range_end=end_value,
                 calendar=first.calendar,
                 components=((first.start,first_end),(second.start,second.end)),
+                temporal_note=note,
             )
         )
         consumed.update({index, index + 1})
@@ -1999,22 +2036,23 @@ def _merge_exact_and_historical(
 
 
 _ET_CLOCK = re.compile(
-        r"\b(?:algusega[ \t]+)?(?:(?P<prefix>homm?ikul|õhtul|päeval)[ \t]+)?kell(?:[ae])?\.?"
+        r"\b(?:algusega[ \t]+)?(?:(?P<prefix>homm?ikul|õhtul|päeval)[ \t]+)?(?:kell(?:[ae])?\.?|kl\.)"
         r"(?=[ \t\r\n])[ \t]*(?:\r?\n[ \t]*)?"
         r"(?:(?P<fraction>kolmveerand|veerand|pool)[ \t]+)?"
         r"(?P<hour>2[0-4]|[01]?\d)(?:[.: ]?(?P<minute>[0-5]\d))?(?![\w:]|\.\d)"
         r"(?:[ \t]*[–—-][ \t]*(?:kell[ \t]+)?(?P<endhour>[01]?\d|2[0-3])"
         r"(?:[.: ]?(?P<endminute>[0-5]\d))?(?:-?ni\b)?(?![\w:]|\.\d))?"
-        r"(?:[ \t]+(?P<daypart>homm?ikul|õhtul|päeval))?(?:[ \t]+(?P<approx>paiku))?",
+        rf"(?:[ \t]+(?P<daypart>homm?ikul|õhtul|päeval|[ep][ \t]*\.[ \t]*l\."
+        rf"|(?:enne|peale|pärast)[ \t]+lõu(?:-{YEAR_GAP})?nat)(?!\w))?(?:[ \t]+(?P<approx>paiku))?",
         flags=re.IGNORECASE,
 )
-_ET_CLOCK_GAP = re.compile(r"[ \t]*[.,]?[ \t]*(?:\r?\n[ \t]*)?")
+_ET_CLOCK_GAP = re.compile(rf"[ \t]*[.,]?{YEAR_GAP}(?:ühel{YEAR_GAP}äripäe(?:v|w|rv)al{YEAR_GAP})?", re.I)
 _ET_WEEKDAY_ROOTS = {
     'esmaspäev': 0, 'teisipäev': 1, 'kolmapäev': 2, 'neljapäev': 3,
     'reede': 4, 'laupäev': 5, 'pühapäev': 6,
 }
 _ET_WEEKDAY = re.compile(
-    r"\b(?:esmaspäev|teisipäev|kolmapäev|neljapäev|laupäev|pühapäev)(?:al|ast|ani|aks|a|ad|iti)?\b"
+    r"\b(?:esmas|teisi|kolma|nelja|lau|püha)päe[vw](?:al|ast|ani|aks|a|ad|iti)?\b"
     r"|\breede(?:l|ni|st|ks|d|i)?\b", re.I
 )
 
@@ -2025,11 +2063,13 @@ def _estonian_clock_value(match: re.Match[str]):
     if (fraction and (not 1 <= hour <= 24 or match['minute'])) or (not fraction and hour > 23):
         return None
     daypart = (match["daypart"] or match["prefix"] or "").casefold()
-    if (daypart == "õhtul" and 1 <= hour < 12) or (daypart == "päeval" and 1 <= hour <= 6):
+    pm = daypart.startswith(("peale ", "pärast ")) or re.fullmatch(r"p\s*\.\s*l\.", daypart)
+    am = daypart.startswith("enne ") or re.fullmatch(r"e\s*\.\s*l\.", daypart)
+    if ((daypart == "õhtul" or pm) and 1 <= hour < 12) or (daypart == "päeval" and 1 <= hour <= 6):
         hour += 12
     elif fraction and daypart == 'õhtul' and hour == 12:
         hour = 24
-    elif not fraction and daypart in {"hommikul", "homikul"} and hour == 12:
+    elif not fraction and (daypart in {"hommikul", "homikul"} or am) and hour == 12:
         hour = 0
     minute = {"veerand":15, "pool":30, "kolmveerand":45}.get(fraction, int(match['minute'] or 0))
     if fraction:
@@ -2042,11 +2082,17 @@ def _attach_estonian_clock_times(text: str, dates: list[DateSpan]) -> list[DateS
     """Attach a following clock; keep other explicitly labelled clocks date-free."""
     result: list[DateSpan] = []
     for item in dates:
-        if item.time is not None or item.range_end or item.precision != 'day':
+        if item.range_end or item.precision != 'day':
             result.append(item)
             continue
-        gap = _ET_CLOCK_GAP.match(text, item.end)
-        match = _ET_CLOCK.match(text, gap.end(), min(len(text),item.end+72))
+        if item.time is not None:
+            # Some exact date grammars already include a bare clock. Extend
+            # and reinterpret it only when the fuller grammar consumes more.
+            match = next((m for m in _ET_CLOCK.finditer(text, max(item.start,item.end-65), item.end+72)
+                          if m.start() < item.end < m.end()), None)
+        else:
+            gap = _ET_CLOCK_GAP.match(text, item.end)
+            match = _ET_CLOCK.match(text, gap.end(), min(len(text),item.end+72))
         value = _estonian_clock_value(match) if match else None
         result.append(replace(item, text=text[item.start:match.end()],end=match.end(),**value) if value else item)
     return result
@@ -2071,10 +2117,10 @@ def _attach_estonian_dayparts(text: str, dates: list[DateSpan]) -> list[DateSpan
             end += week.end()
         before = text[max(0,start-48):start]
         prefix_week = next((w for w in _ET_WEEKDAY.finditer(before)
-                            if re.fullmatch(r"[ ,\t]+", before[w.end():])), None)
+                            if re.fullmatch(r"[ ,\t]*(?:\r?\n[ \t]*)?", before[w.end():])), None)
         if prefix_week and weekday is None:
             weekday = next((number for root,number in _ET_WEEKDAY_ROOTS.items()
-                            if prefix_week[0].casefold().startswith(root)), None)
+                            if prefix_week[0].casefold().replace("w","v").startswith(root)), None)
             if weekday is not None:
                 start = max(0,start-48)+prefix_week.start()
         changes = dict(start=start, end=end, text=text[start:end], weekday=weekday)
@@ -2090,7 +2136,7 @@ def _attach_estonian_dayparts(text: str, dates: list[DateSpan]) -> list[DateSpan
                     note = "Weekday agrees with stated date." if date.fromisoformat(item.normalized).weekday() == weekday else "Weekday conflicts with stated date; check source/calendar."
                 except ValueError:
                     note = "Weekday stated; date has insufficient precision to verify."
-            changes['temporal_note'] = ' '.join(filter(None, (changes.get('temporal_note',''), note)))
+            changes['temporal_note'] = ' '.join(filter(None, (changes.get('temporal_note',item.temporal_note), note)))
         result.append(replace(item, **changes))
     return result
 
@@ -2127,7 +2173,7 @@ def _estonian_unanchored_times(text: str, dates: Sequence[DateSpan]) -> list[Dat
     for match in _ET_WEEKDAY.finditer(text):
         if occupied.any_overlap(*match.span()):
             continue
-        weekday = next(number for root,number in _ET_WEEKDAY_ROOTS.items() if match[0].casefold().startswith(root))
+        weekday = next(number for root,number in _ET_WEEKDAY_ROOTS.items() if match[0].casefold().replace("w","v").startswith(root))
         extra.append(DateSpan(match[0],match[0],"weekday",*match.span(),"estonian-weekday",weekday=weekday))
     return extra
 

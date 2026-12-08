@@ -134,16 +134,17 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     ['GBP',String.raw`GBP|£|(?:Suurbritannia|Inglise)[ \t]+nael(?:it|a|u|tes)?|naelsterling(?:it|id|i|tes)?|(?:British[ \t]+pounds?|pounds?[ \t]+sterling)`],
     ['EEK',String.raw`EEK|Eesti[ \t]+kroon(?:i|ides|iga)?`],
     ['FIM',String.raw`FIM|Soome[ \t]+mark(?:a|ka|kaa)?`],
+    ['RUBLE',String.raw`rubl(?:alise(?:st|le|ks|ga)?|alised|aline|alisi|a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rub(?:ļ|l)(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|r(?:ub|bl)\.?`],
     ['RUB',String.raw`RUB`],
-    ['RUBLE',String.raw`rubl(?:alise(?:st|le|ks|ga)?|alised|aline|alisi|a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rubļ(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|Rbl\.?`],
     ['DOLLAR',String.raw`\$|dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in|s)?|dolār(?:i|u|os|s)|доллар(?:ов|а|ы|у|ами)?`],
     ['KROON',String.raw`kroon(?:i|ides|iga)?|kron(?:a|or|er)|kruunu(?:a|n|ja|issa|lla|ksi)?|kr\.?`],
-    ['MARK',String.raw`mar(?:g(?:a|ast|ale|aga)|k(?:a|ka|kaa|an|i|ades)?)|m(?:rg|rk|k)\.?|мар(?:ка|ки|ок)`],
+    ['MARK',String.raw`mar(?:g(?:ani|alise(?:st|le|ga|ks)?|alised|aline|ast|ale|aga|a)|k(?:kaan|kaa|koja|ka|an|a|i|ades)?)|m(?:rg|rk|k)\.?|мар(?:ка|ки|ок)`],
     ['FRF',String.raw`Prantsuse[ \t]+frank(?:i|e|ides|idega)?|FRF`],
     ['CHF',String.raw`Šveitsi[ \t]+frank(?:i|e|ides|idega)?|CHF`],
     ['FRANK',String.raw`frank(?:i|e|ides|idega)?`],
     ['HUF',String.raw`forint(?:it|i|e|ides|iga)?|HUF`],
     ['LATS',String.raw`lats|lat(?:i|u|iem|os)`],
+    ['X-GBP-LSD',String.raw`sch\.|shilling(?:s|it|i)?`],
     ['RIKSDALER',String.raw`riksdaler(?:it|i|n|ar)?`],
     ...EXPLICIT_CURRENCIES.filter(code=>!['USD','EUR','GBP','EEK','FIM','RUB','FRF','CHF'].includes(code)).map(code=>[code,code]),
   ];
@@ -153,15 +154,24 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     [1000,String.raw`tuhat(?:ta)?|tuhande(?:t)?|tūkstoš(?:i|u)?|тысяч(?:а|и)?|thousand`],
   ];
   const gap=String.raw`[ \t\u00a0\u202f]*(?:\r?\n[ \t\u00a0\u202f]*)?`;
-  const number=String.raw`(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{1,3}(?:[,.][ \t]*\d{3})+|\d+)(?:[,.][ \t]*\d{1,2})?`;
+  const fractionValues={'¼':.25,'½':.5,'¾':.75,'⅓':1/3,'⅔':2/3,'⅛':.125};
+  const fraction=Object.keys(fractionValues).join('');
+  const fractionalNumber=String.raw`(?:\d{1,8}[ \u00a0]?)?[${fraction}]`;
+  const number=String.raw`(?:${fractionalNumber}|(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{1,3}(?:[,.][ \t]*\d{3})+|\d+)(?:[,.][ \t]*\d{1,2})?)`;
   const unit=currencies.map(([,pattern])=>`(?:${pattern})`).join('|');
   const scale=scales.map(([,pattern])=>`(?:${pattern})`).join('|');
   const currencyMatchers=currencies.map(([code,pattern])=>[code,new RegExp(`^(?:${pattern})$`,'iu')]);
   const scaleMatchers=scales.map(([value,pattern])=>[value,new RegExp(`^(?:${pattern})$`,'iu')]);
   const quantity=String.raw`(?<first>${number})(?:${gap}(?<firstScale>${scale})(?!\p{L}))?(?:${gap}[–—-]${gap}(?<last>${number})(?:${gap}(?<lastScale>${scale})(?!\p{L}))?)?`;
-  const suffix=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])${quantity}${gap}(?:-(?=rublali))?(?<currency>${unit})(?![\p{L}\p{N}])`,'giu');
+  const suffix=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])${quantity}${gap}(?:-(?=(?:rubl|marg)ali))?(?<currency>${unit})(?![\p{L}\p{N}])`,'giu');
   const prefix=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<currency>${unit})(?!\p{L})${gap}${quantity}(?:\.[–-](?!\d))?(?![\p{L}\p{N}]|[,.][ \t]*\d)`,'giu');
   const pennyTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}(?:penn(?:i|it|in|isiä)?|p\.)(?!\p{L})`,'iyu');
+  const kopeck=String.raw`(?:kop\.|kopik(?:at|a|ad|as)|kapeik(?:as|u|ām)|коп(?:\.|еек|ейк[аиу]))`;
+  const santim=String.raw`(?:sant[īi]m(?:s|i|u|iem|os))`;
+  const kopeckTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}${kopeck}(?!\p{L})`,'iyu');
+  const santimTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}${santim}(?!\p{L})`,'iyu');
+  const britishPenceTail=new RegExp(String.raw`${gap}(?<minor>${fractionalNumber}|\d{1,2})${gap}d\.(?!\p{L})`,'iyu');
+  const finnishColonPrice=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])(?<value>${number}):[ \t]+(?<unit>mk\.)(?!\p{L})`,'giu');
   const centTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}(?:send(?:i|id|iga)?|s\.)(?!\p{L})`,'iyu');
   const bareCentTail=/[ \t]+(?<minor>\d{2})(?=[ \t]*(?:[,;.!?](?!\d)|$))(?!(?:\.[ \t]*aasta))/iyu;
   const writtenAmounts=['null','üks','kaks','kolm','neli','viis','kuus','seitse','kaheksa','üheksa'];
@@ -169,8 +179,11 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const noteValue=String.raw`(?:\d{1,3}(?:\.\d{3}){1,3}|\d{1,12})`;
   const denominations=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<values>${noteValue}(?:\s*,\s+${noteValue}){1,30}\s+ja\s+${noteValue})\s+(?<currency>margali(?:sed|si|se(?:id|te)?)|Ida[ -]?marga\s+suuruses)(?!\p{L})`,'giu');
 
-  function decimal(value) {
+  function decimal(value,grouped=false) {
     const compact=value.replace(/[ \u00a0\u202f]/g,'');
+    const fractional=fractionValues[compact.at(-1)];
+    if(fractional)return String(Number(compact.slice(0,-1))+fractional);
+    if(grouped&&/^\d{1,3}(?:\.\d{3}){1,3}$/.test(compact))return compact.replaceAll('.','');
     if(/^\d+[,.]\d{1,2}$/.test(compact))return compact.replace(',','.');
     if(/^\d+$/.test(compact))return compact;
     // A lone separator followed by three digits is locale-ambiguous. Retain
@@ -181,11 +194,11 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     if(!value)return 1;
     return scaleMatchers.find(([,pattern])=>pattern.test(value))?.[0]??1;
   }
-  function detectMoneySpans(text,{entities=[]}={}) {
+  function detectMoneySpans(text,{entities=[],language}={}) {
     const shadow=lexicalShadow(text,moneyRepairs),matches=[];
     for(const pattern of [suffix,prefix])for(const match of shadow.text.matchAll(new RegExp(pattern.source,pattern.flags))) {
       const g=match.groups;
-      const currency=currencyMatchers.find(([,pattern])=>pattern.test(g.currency))?.[0];
+      const currency=g.currency==='RUB'?'RUB':currencyMatchers.find(([,pattern])=>pattern.test(g.currency))?.[0];
       const values=[g.first,...(g.last?[g.last]:[])];
       const factors=[multiplier(g.firstScale||g.lastScale),...(g.last?[multiplier(g.lastScale)]:[])];
       // A suffix already binds this currency to the preceding amount. Do not
@@ -198,17 +211,22 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
         // amounts. No dictionary of personal names is needed.
         if(/^\p{Lu}\p{Ll}+$/u.test(g.currency)&&(/\p{Lu}[\p{L}-]+,[ \t]*$/u.test(shadow.text.slice(Math.max(0,currencyStart-80),currencyStart))||/^[ \t]*,[ \t]*\p{Lu}\p{Ll}/u.test(shadow.text.slice(currencyStart+g.currency.length,currencyStart+g.currency.length+80))))continue;
       }
-      if(pattern===prefix&&(matches.some(m=>m.currency_start===currencyStart)||/^m(?:rg|rk|k)\.?$/i.test(g.currency)))continue;
-      let end=match.index+match[0].length,amounts=values.map(decimal);
-      const minorTail=['MARK','FIM'].includes(currency)?pennyTail:/^krooni?$/i.test(g.currency)?centTail:null;
+      if(pattern===prefix&&(matches.some(m=>m.currency_start===currencyStart)||/^(?:m(?:rg|rk|k)\.?|sch\.)$/i.test(g.currency)))continue;
+      let end=match.index+match[0].length,amounts=values.map(v=>decimal(v,/^margani$/i.test(g.currency)));
+      const minorTail=['MARK','FIM'].includes(currency)?pennyTail:currency==='RUBLE'?kopeckTail:
+        currency==='LATS'?santimTail:currency==='X-GBP-LSD'?britishPenceTail:/^krooni?$/i.test(g.currency)?centTail:null;
       if(pattern===suffix&&minorTail&&!g.last&&!g.firstScale&&/^\d{1,12}$/.test(amounts[0]??'')){
         minorTail.lastIndex=end;
         const minor=minorTail.exec(shadow.text);
-        if(minor){amounts=[`${amounts[0]}.${minor.groups.minor.padStart(2,'0')}`];end=minor.index+minor[0].length;}
+        if(minor&&(currency!=='X-GBP-LSD'||Number(decimal(minor.groups.minor))<12)){
+          amounts=[currency==='X-GBP-LSD'?String(Number(amounts[0])+Number(decimal(minor.groups.minor))/12)
+            :`${amounts[0]}.${minor.groups.minor.padStart(2,'0')}`];end=minor.index+minor[0].length;
+        }
       }
+      if(currency==='X-GBP-LSD')amounts=amounts.map(v=>v==null?null:String(Number(v)/20));
       matches.push({start:match.index,end,currency_start:currencyStart,kind:'MONEY',source:'local-money-pattern',
         validation:'explicit-currency',currency,currency_text:g.currency,amounts,
-        number_texts:values,multipliers:factors});
+        number_texts:values,multipliers:factors,...(currency==='MARK'&&language==='fi'?{currency_region:'FI'}:{})});
       if(pattern===suffix&&!g.last){
         const preceding=shadow.text.slice(Math.max(0,match.index-18),match.index);
         const earlier=/(?<![\p{L}\p{N}.,])(?<value>\d{1,3}(?:[,.]\d{1,2})?)[ \t]+ja[ \t]+$/iu.exec(preceding);
@@ -219,16 +237,41 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
         }
       }
     }
-    const historical=/\b(?<whole>\d{1,8})[ \t]*m\.(?:[ \t]*(?<pennies>\d{1,2})[ \t]*p\.)?(?!\p{L}|\d)/giu;
-    const priceCue=/\b(?:alghind|hind|hinnaga|maksis|maksab|eest|tasuks)[ \t:–—-]*$/iu;
+    const historical=new RegExp(String.raw`\b(?<whole>\d{1,8})[ \t]*m\.(?:${gap}(?<pennies>\d{1,2})[ \t]*p\.)?(?!\p{L}|\d)`,'giu');
+    const priceCue=/\b(?:alghind|hind|\p{L}*hinn(?:aks|aga)|maksis|maksab|eest|tasuks)[ \t:–—-]*$/iu;
     const minorOnly=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<whole>\d{1,8})${gap}(?<unit>penn(?:i|it|in|isiä)?|p\.)(?!\p{L}|\d)`,'giu');
-    const historicalRow=(match,amount,currency_text)=>({start:match.index,end:match.index+match[0].length,
-      kind:'MONEY',source:'local-money-pattern',validation:'historical-minor-unit',currency:'MARK',currency_text,
+    const historicalRow=(match,amount,currency_text,currency='MARK')=>({start:match.index,end:match.index+match[0].length,
+      kind:'MONEY',source:'local-money-pattern',validation:'historical-minor-unit',currency,currency_text,
+      ...(currency==='MARK'&&language==='fi'?{currency_region:'FI'}:{}),
       amounts:[amount],number_texts:[match.groups.whole],multipliers:[1]});
     for(const match of shadow.text.matchAll(historical)){
       const {whole,pennies}=match.groups;
-      if(pennies||priceCue.test(shadow.text.slice(Math.max(0,match.index-42),match.index)))
+      if(pennies||priceCue.test(shadow.text.slice(Math.max(0,match.index-42),match.index))
+          || /^[ \t]+(?:Soome|Saksa|Eesti)[ \t]+(?:hõbe|kuld|[vw]ask)raha\b/iu.test(shadow.text.slice(match.index+match[0].length,match.index+65)))
         matches.push(historicalRow(match,pennies?`${whole}.${pennies.padStart(2,'0')}`:whole,'m.'));
+    }
+    for(const [code,spelling,divisor] of [
+      ['RUBLE',kopeck,100],['LATS',santim,100],['SEK',String.raw`(?:(?:Rootsi[ \t]+)?ööri?|öre)`,100],['X-GBP-LSD',String.raw`d\.`,240],
+    ]){
+      const pattern=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])(?<whole>${number})${gap}(?<unit>${spelling})(?![\p{L}\d])`,'giu');
+      for(const match of shadow.text.matchAll(pattern)){
+        if(code==='X-GBP-LSD'&&!/\bInglise\b[^;.!?\n]{0,48}(?:raha|[–-])[^;.!?\n]{0,8}$/iu.test(shadow.text.slice(Math.max(0,match.index-80),match.index)))continue;
+        if(matches.some(row=>row.start<=match.index&&row.end>=match.index+match[0].length))continue;
+        const amount=decimal(match.groups.whole);
+        if(amount!==null)matches.push(historicalRow(match,String(Number(amount)/divisor),match.groups.unit,code));
+      }
+    }
+    if(language==='fi')for(const match of shadow.text.matchAll(finnishColonPrice)){
+      const {value,unit}=match.groups;
+      const amount=/^\d{1,3}(?:,\d{3})+$/.test(value)?value.replaceAll(',',''):decimal(value);
+      if(amount!==null)matches.push({...historicalRow(match,amount,unit),number_texts:[value]});
+    }
+    const historicalRange=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])(?<a>${number})${gap}margast(?=\s)${gap}kuni(?=\s)${gap}(?<b>${number})${gap}(?<unit>margani)(?!\p{L})`,'giu');
+    for(const match of shadow.text.matchAll(historicalRange)){
+      const {a,b,unit}=match.groups,low=decimal(a,true),high=decimal(b,true);
+      if(low!==null&&high!==null&&Number(low)<=Number(high))matches.push({
+        ...historicalRow(match,low,unit),validation:'explicit-currency',amounts:[low,high],number_texts:[a,b],multipliers:[1,1],
+      });
     }
     for(const match of shadow.text.matchAll(minorOnly)){
       if(match.groups.unit.toLowerCase()==='p.'&&!priceCue.test(shadow.text.slice(Math.max(0,match.index-42),match.index)))continue;
@@ -425,7 +468,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     // Both streams are sorted by codepoint offset. Use the furthest date end
     // at this position to suppress phone candidates fully contained in a date.
     let cursor=0,dateEnd=0;
-    const money=detectMoneySpans(text,{entities});
+    const money=detectMoneySpans(text,{entities,language:context.language});
     let moneyIndex=0,ipEnd=0;
     const sensitive=detectSensitiveSpans(text,context).filter(span=>{
       if(span.kind==='IP_ADDRESS'){

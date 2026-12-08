@@ -51,17 +51,27 @@ def _year_patterns(language: str) -> tuple[re.Pattern, ...]:
     word = rf"(?<!\w){_PREFIX_WORD[language]}(?!\w)"
     suffix_word = YEAR_WORD[language]
     join, alternative = _CONJUNCTIONS[language]
+    if language == "et":
+        join += "|ning"
     prefix = rf"(?P<prefix>{word}{YEAR_GAP})?"
     suffix = rf"(?P<suffix>{YEAR_SEPARATOR}{suffix_word}(?!\w))?"
     # Legacy Estonian ordinals, e.g. 1882mal aastal, are not generic suffixes.
     ordinal = rf"(?:mal{YEAR_GAP})?" if language == "et" else ""
     until = rf"|(?<=\s)(?:{_UNTIL[language]})(?=\s)" if language in _UNTIL else ""
+    range_suffix = suffix
+    enumeration_separator = rf"\.?{YEAR_GAP}(?:{join}|{alternative}|,){YEAR_GAP}"
+    if language == "et":
+        # Academic and financial year labels license a slash period, not a
+        # generic fraction or unrelated adjacent number.
+        range_suffix = (rf"(?P<suffix>{YEAR_SEPARATOR}(?:{suffix_word}"
+                        rf"|õpp?eaasta\w*|majandus(?:lik|lise|likul|lises|-{YEAR_GAP}lise){YEAR_GAP}aasta\w*)(?!\w))?")
+        enumeration_separator = rf"(?:{enumeration_separator}|\.[ \t]*\r?\n[ \t]*)"
     patterns = (
         rf"{word}{YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)\.?",
         rf"(?<!\w)(?P<year>{YEAR_NUMBER})(?!\d){YEAR_SEPARATOR}{ordinal}{suffix_word}(?!\w)",
         rf"(?<!\w){prefix}(?P<first>{YEAR_NUMBER})\.?{YEAR_GAP}"
-        rf"(?P<separator>[–—-]|/{until}){YEAR_GAP}(?P<last>{YEAR_NUMBER}|\d{{2}})(?!\w){suffix}",
-        rf"(?<!\w){prefix}(?P<chain>{YEAR_NUMBER}(?:\.?{YEAR_GAP}(?:{join}|{alternative}|,){YEAR_GAP}"
+        rf"(?P<separator>[–—-]|/{until}){YEAR_GAP}(?P<last>{YEAR_NUMBER}|\d{{2}})(?!\w){range_suffix}",
+        rf"(?<!\w){prefix}(?P<chain>{YEAR_NUMBER}(?:{enumeration_separator}"
         rf"{YEAR_NUMBER}(?!\w)){{1,20}}){suffix}",
         rf"\b(?:{alternative})\b",
     )
@@ -85,7 +95,8 @@ def labelled_years(text: str, language: str) -> list[DateSpan]:
             last = (first // 100)*100+last
             if last < first: last += 100
             if last != first+1: continue
-        if first > last: continue
+        if first > last or separator == '/' and last != first + 1 and language == 'et':
+            continue
         results.append(DateSpan(match[0], str(first), 'year', match.start(), match.end(),
                                 'labelled-year-duration', range_end=str(last)))
     # A shared leading/trailing year label also licenses each member of a

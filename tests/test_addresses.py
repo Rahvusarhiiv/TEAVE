@@ -37,6 +37,7 @@ def entities(source, names, label="LOCATION"):
     ("Box 51\nMullsjö",("Mullsjö",),("Box 51","Mullsjö")),
     ("Norrahammar, Box 278-A.",("Norrahammar",),("Box 278-A","Norrahammar")),
     ("Box 204\nÖstrand",("Östrand",),("Box 204","Östrand")),
+    ("Box 94. Skärblacka",("Skärblacka",),("Box 94","Skärblacka")),
     ("Rua Alabastro 428\nasuk. Brasiilia.\nSao Paolo",("Sao Paolo",),("Rua Alabastro 428","Sao Paolo")),
     ("Stallgärden.\nKatrineholm.",("Stallgärden","Katrineholm"),("Stallgärden","Katrineholm")),
     ("Solhemsgat. 20, 17,\nKumla\nN 12 B",("Solhemsgat","Kumla"),("Solhemsgat. 20","Kumla","N 12 B")),
@@ -119,6 +120,13 @@ def test_address_field_label_is_not_part_of_the_value():
 def test_postal_groups_never_bridge_blank_lines(source,names):
     tags=combine_address_spans(source,entities(source,names))
     assert len(tags)==2 and not any("\n\n" in source[tag.start:tag.end] for tag in tags)
+
+
+def test_single_street_tag_recovers_house_number_not_detached_page_number():
+    for raw_span in ("East 125th Street","15 East 125th Street\n\n\n88"):
+        source="15 East 125th Street\n\n\n88"
+        tag,=combine_address_spans(source,entities(source,(raw_span,)))
+        assert source[tag.start:tag.end]=="15 East 125th Street"
 
 
 def test_original_location_spans_can_still_be_requested_from_native_ner():

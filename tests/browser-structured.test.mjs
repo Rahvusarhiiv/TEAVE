@@ -52,6 +52,15 @@ test('historical crown and mark amounts include their minor units',()=>{
   ]);
 });
 
+test('historical minor units, price abbreviations and shared currency sums',()=>{
+  const text='hind 50 penni; eest 25 p.; 20\npenni; üle 350 marga; antud 100\nmrg. tubaka; alghind 5 m. puudast\nklaaspuru — „ 2m.50p.; 1 ja 2 kr.; pikkus 5 m.';
+  const rows=analyzer.detectMoneySpans(text);
+  assert.deepEqual(rows.map(r=>[text.slice(r.start,r.end), r.amounts[0]]),[
+    ['50 penni','0.50'],['25 p.','0.25'],['20\npenni','0.20'],['350 marga','350'],['100\nmrg.','100'],
+    ['5 m.','5'],['2m.50p.','2.50'],['1','1'],['2 kr.','2'],
+  ]);
+});
+
 test('labelled historical exchange numbers are not assigned a modern country code',()=>{
   const text='📞 telefonil: Västerås 35508, kuid Viide: Västerås 44404';
   const [hit]=analyzer.detectSensitiveSpans(text).filter(r=>r.kind==='PHONE_NUMBER');

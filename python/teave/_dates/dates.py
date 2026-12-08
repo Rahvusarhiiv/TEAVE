@@ -13,6 +13,7 @@ from .schemas import DateSpan
 from .span_index import DisjointIntervals, SpanIndex
 from .era_dates import era_dates, parenthetical_calendar_dates
 from .relative import relative_days
+from .schedules import recognize_schedules, reject_roster_dates
 
 LATIN = "A-Za-zÀ-ÖØ-öø-ÿĀ-ž"
 CYRILLIC = "А-Яа-яЁё"
@@ -102,7 +103,7 @@ ESTONIAN_ARCHIVAL_MONTHS = {
     6: r"(?:juuni|juni)(?:l|s|st|ni|ga)?",
     7: r"(?:juuli|juli)(?:l|s|st|ni|ga)?",
     8: r"august(?:i(?:l|s|st|ni|ga)?)?",
-    9: r"(?:september|septembr|septbr|sept)(?:i(?:l|s|st|ni|ga)?)?",
+    9: r"(?:september|septembr|septbr|sept|sep)(?:i(?:l|s|st|ni|ga)?)?",
     10: r"(?:oktoober|oktoobr|oktober|oktobr|oktbr)(?:i(?:l|s|st|ni|ga|ks|t)?)?|okdoobr(?:e|i)(?:st|l)?",
     # Older w/v and OCR confusions in the November stem, licensed only by
     # a date grammar. Includes a single hyphenated physical line break.
@@ -113,7 +114,7 @@ ESTONIAN_CALENDAR_MONTHS = {
     **ESTONIAN_ARCHIVAL_MONTHS,
     1: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[1]}|(?:nääri|näri)(?:kuu(?:l|s|st|ni|ks)?|ku|k)?)",
     2: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[2]}|(?:küünla|küündla|küündl)(?:kuu|ku|k)?)",
-    4: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[4]}|(?:jüri|jürri|jüüri|jüürri)(?:kuu|ku|k)?)",
+    4: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[4]}|ap|(?:jüri|jürri|jüüri|jüürri)(?:kuu|ku|k)?)",
     6: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[6]}|(?:jaani|jani)(?:kuu|ku|k)?)",
     10: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[10]}|(?:viina|vina|wiina|wina)(?:kuu|ku|k)?)",
     12: rf"(?:{ESTONIAN_ARCHIVAL_MONTHS[12]}|(?:jõulu|jõulo|joulu|joulo)(?:[ \t]*(?:kuu|ku|k))?)",
@@ -336,7 +337,7 @@ def _numeric_dates(text: str, language: str, digits: DigitIndex) -> list[DateSpa
     )
     roman_separator = r"(?:[./-]|,(?=[ \t]*[IVXivx]))" if language == "et" else r"[./-]"
     roman = re.compile(
-        rf"(?<!\d)(?P<day>0?[1-9]|[12]\d|3[01])[ \t]*{roman_separator}[ \t]*"
+        rf"(?<!\d)(?P<day>0?[1-9]|[12]\d|3[01])(?:[ \t]*{roman_separator}[ \t]*|[ \t]+)"
         r"(?P<month>XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)[ \t]*\.?[ \t]*"
         r"(?P<year>\d{4}|\d{2})(?!\d)",
         flags=re.IGNORECASE,
@@ -915,6 +916,7 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
     # a year only when the document contains exactly one explicit candidate.
     same_year_months = {
         **archival_months,
+        4: rf"(?:{archival_months[4]}|ap(?:r)?\.)",
         6: r"(?:(?:juuni|juni)(?:l|s|st|ni|ga)?|jaani)",
     }
     explicit_document_years = {
@@ -1756,7 +1758,7 @@ def _attach_russian_clock_times(text, dates):
 _ORDINAL_DAY = r"(?:[12]\d|3[01]|0?[1-9])(?!\d)"
 _SHARED_DAY_LIST = re.compile(
     rf"(?<![\w./-])(?P<days>(?:{_ORDINAL_DAY}\.[ \t]*,[ \t]*){{0,20}}"
-    rf"{_ORDINAL_DAY}(?:\.?[ \t]+(?:ja|või)|\.[ \t]*,)[ \t]+)\Z", re.I
+    rf"{_ORDINAL_DAY}(?:\.?[ \t]*,?[ \t]+(?:ja|või)|\.[ \t]*,)[ \t]+)\Z", re.I
 )
 _YEAR_HEADING = re.compile(rf"^[ \t]*(?P<year>{YEAR_NUMBER})\.?[ \t]*\r?\n(?:[ \t]*\r?\n){{0,2}}[ \t]*\Z", re.M)
 
@@ -1927,6 +1929,13 @@ def _merge_estonian_duration_ranges(
             if first.precision == second.precision == "year"
             else "month"
         )
+        # A month/year grammar may leave the short year suffix outside the
+        # first endpoint. Keep it with that endpoint, not with the prose.
+        first_end=first.end
+        if re.search(r"\d{4}\.?$",first.text):
+            marker=re.match(r"\.?[ \t]+a\.(?!\w)",gap,re.I)
+            if marker:
+                first_end+=marker.end()
         paired.append(
             DateSpan(
                 text=text[first.start : second.end],
@@ -1938,6 +1947,7 @@ def _merge_estonian_duration_ranges(
                 time=first.time,
                 range_end=second.normalized,
                 calendar=first.calendar,
+                components=((first.start,first_end),(second.start,second.end)),
             )
         )
         consumed.update({index, index + 1})
@@ -1989,7 +1999,8 @@ def _merge_exact_and_historical(
 
 
 _ET_CLOCK = re.compile(
-        r"\b(?:algusega[ \t]+)?(?:(?P<prefix>homm?ikul|õhtul|päeval)[ \t]+)?kell(?:[ae])?[ \t]+"
+        r"\b(?:algusega[ \t]+)?(?:(?P<prefix>homm?ikul|õhtul|päeval)[ \t]+)?kell(?:[ae])?\.?"
+        r"(?=[ \t\r\n])[ \t]*(?:\r?\n[ \t]*)?"
         r"(?:(?P<fraction>kolmveerand|veerand|pool)[ \t]+)?"
         r"(?P<hour>2[0-4]|[01]?\d)(?:[.: ]?(?P<minute>[0-5]\d))?(?![\w:]|\.\d)"
         r"(?:[ \t]*[–—-][ \t]*(?:kell[ \t]+)?(?P<endhour>[01]?\d|2[0-3])"
@@ -2090,7 +2101,19 @@ def _estonian_unanchored_times(text: str, dates: Sequence[DateSpan]) -> list[Dat
     for match in _ET_CLOCK.finditer(text):
         if occupied.any_overlap(*match.span()) or not (value := _estonian_clock_value(match)):
             continue
-        extra.append(DateSpan(match[0],value["time"],"time",*match.span(),"estonian-unanchored-clock",**value))
+        note=("The source does not specify AM/PM or which day the end falls on."
+              if value["time_end"] and value["time_end"]<value["time"] else "")
+        extra.append(DateSpan(match[0],value["time"],"time",*match.span(),"estonian-unanchored-clock",
+                              temporal_note=note,**value))
+        if value["time_end"]:
+            continuation=re.match(r"[ \t]+ja[ \t]+(([01]?\d|2[0-3])[–—-]([01]?\d|2[0-3]))(?![\w.:])",
+                                  text[match.end():match.end()+30],re.I)
+            if continuation:
+                start,end=(match.end()+i for i in continuation.span(1))
+                clock=f"{int(continuation[2]):02d}:00"
+                if not occupied.any_overlap(start,end):
+                    extra.append(DateSpan(text[start:end],clock,"time",start,end,"estonian-coordinated-hours",
+                                          time=clock,time_end=f"{int(continuation[3]):02d}:00"))
         # A compact time explicitly coordinated with a labelled clock in a
         # travel sentence, rather than a bare number after 'oleks' anywhere.
         following = re.match(r"[ \t]+ja(?=\s)[ \t]*(?:\r?\n[ \t]*)?[^.\n\d]{1,60}\boleks[ \t]+([01]\d|2[0-3])([0-5]\d)(?=[.,;]|$)",
@@ -2146,7 +2169,8 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         historical_candidates = [s for s in historical_candidates if unclaimed(s)]
     merged = _merge_exact_and_historical(exact_candidates, historical_candidates)
     if language == "et":
-        merged = _estonian_adjacent_date_context(text, merged)
+        merged = _estonian_adjacent_date_context(text, reject_roster_dates(text,merged))
+        merged = recognize_schedules(text,merged,_ET_MONTH_FORMS)
     merged = _merge_estonian_duration_ranges(text, merged) if language == "et" else merged
     merged = _merge_dash_date_ranges(text, merged)
     merged = _attach_numeric_clock_times(text, merged)

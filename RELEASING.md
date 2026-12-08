@@ -35,7 +35,7 @@ workflow dispatch for validation without publishing (run it on a branch).
    not already exist before tagging the merged version. For example:
 
    ```bash
-   teave_version=0.2.1  # Set this to the version reviewed in the release PR.
+   teave_version=0.2.2  # Set this to the version reviewed in the release PR.
    teave_tag="v${teave_version}"
    git fetch --no-tags origin main
    git show origin/main:Cargo.toml

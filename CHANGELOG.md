@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2
+
+- Recognize archival date lists, split office hours, and verified paired
+  calendar dates without treating numbered name lists as dates.
+- Preserve the two date endpoints when a duration includes intervening prose.
+- Recognize more historical money formats, recover partial postal addresses,
+  and keep unrelated address lines separate.
+- Expand PyPI metadata for the supported languages, environments, platforms,
+  and Pyodide integration.
+
 ## 0.2.1
 
 - Reassemble more archival address layouts, including post office boxes,

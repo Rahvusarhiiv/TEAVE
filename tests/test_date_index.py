@@ -29,3 +29,16 @@ def test_ocr_shadow_preserves_offsets_and_whole_word_checks():
     assert view.source_span(8, 11) == (7, 10)
     assert view.source_span(2, 4) == (2, 3)
     assert _shadow_text("w 187t OI W", "et").text == "v 1877 OI V"
+
+
+def test_anchored_matches_keep_non_overlap_and_skip_guarded_candidates():
+    import re
+    index = DigitIndex("12 ja 34.56 78")
+    permissive = re.compile(r"\d+")
+    guarded = re.compile(r"(?<!x)\d+")
+    assert [m.group(0) for m in index.matches(permissive)] == ["12", "34", "56", "78"]
+    # The default (?<!\d) anchor mirrors the shared digit-led guard.
+    assert [m.group(0) for m in index.matches(guarded)] == ["12", "34", "56", "78"]
+    # anchor=None trusts the pattern's own first token.
+    literal = re.compile(r"\d{2}")
+    assert [m.group(0) for m in index.matches(literal, anchor=None)] == ["12", "34", "56", "78"]

@@ -211,7 +211,7 @@ def _archival_two_digit_year(
     # majority, and proximity to that century's observed range keeps a single
     # stray historical year from changing a modern date.
     if notation == "roman":
-        explicit_years = [int(item.group(1)) for item in _EXPLICIT_YEAR.finditer(text)]
+        explicit_years = [int(item.group(1)) for item in _EXPLICIT_YEAR.finditer(paragraph)]
         century_counts = Counter(year // 100 for year in explicit_years)
         if century_counts:
             century, count = century_counts.most_common(1)[0]
@@ -791,7 +791,7 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
         flags=re.IGNORECASE,
     )
     ambiguous_winter = re.compile(ambiguous_winter.pattern.replace("[ \\t]", "[ \\t\\r\\n]"), ambiguous_winter.flags)
-    for match in ambiguous_winter.finditer(text):
+    for match in digits.matches(ambiguous_winter, rf"(?<![{LATIN}\d])"):
         if re.search(r"\n[ \t\r]*\n", match[0]):
             continue
         span = _make_ambiguous_day_span(
@@ -815,7 +815,7 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
         r"(?P<year>1\d{3}|20\d{2}|21\d{2})(?!\d)",
         flags=re.IGNORECASE,
     )
-    for match in redundant_february_number.finditer(text):
+    for match in digits.matches(redundant_february_number, anchor=None):
         span = _make_day_span(
             text,
             match,
@@ -933,7 +933,7 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
         6: r"(?:(?:juuni|juni)(?:l|s|st|ni|ga)?|jaani)",
     }
     explicit_document_years = {
-        int(match.group(1)) for match in _EXPLICIT_YEAR.finditer(text)
+        int(match.group(1)) for match in digits.matches(_EXPLICIT_YEAR, rf"(?<![{LATIN}\d])")
     }
     same_year = next(iter(explicit_document_years)) if len(explicit_document_years) == 1 else None
     for month, root in same_year_months.items():
@@ -999,7 +999,7 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
         r'(?P<year>1\d{3}|20\d{2}|21\d{2})[ \t]+a[ \t]*\.(?!\w)',
         flags=re.IGNORECASE,
     )
-    for match in stamped.finditer(text):
+    for match in digits.matches(stamped, anchor=None):
         span = _make_day_span(
             text,
             match,

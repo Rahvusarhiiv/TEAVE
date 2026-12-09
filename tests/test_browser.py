@@ -137,3 +137,41 @@ def test_browser_composes_an_address_after_ner_and_keeps_source_offsets():
     assert result.address_spans_combined
     assert address.canonical_text=="Uppsala, Valhallag. 10"
     assert source[address.start:address.end]=="Uppsala, Valhallag. 10."
+
+
+def test_browser_keeps_entities_between_duration_endpoints():
+    import json
+    from dataclasses import asdict
+
+    from teave import EntitySpan
+
+    source = "Alates 24. juunist 1947 kuni 26. juunini 1947 peeti koosseis."
+    inside = source.index("kuni")
+
+    async def infer(request):
+        return json.dumps({"dtype": "fp32", "device": "wasm", "entities": [
+            asdict(EntitySpan(inside, inside + 4, "PERSON", .9, "B-PER")),
+        ]})
+
+    result = asyncio.run(BrowserAnalyzer(infer).analyze(source, "et", tasks=("ner", "datetime")))
+    # The intervening prose is not date evidence; only the component ranges are.
+    assert [(source[e.start:e.end], e.label) for e in result.analysis.entities] == [("kuni", "PERSON")]
+    assert result.analysis.dates[0].components
+
+
+def test_browser_reports_combining_only_when_an_address_grows():
+    import json
+    from dataclasses import asdict
+
+    from teave import EntitySpan
+
+    source = "Tere! Kohtumine toimus Tallinnas."
+    place = source.index("Tallinnas")
+
+    async def infer(request):
+        return json.dumps({"dtype": "fp32", "device": "wasm", "entities": [
+            asdict(EntitySpan(place, place + len("Tallinnas"), "LOCATION", .9, "B-LOC")),
+        ]})
+
+    result = asyncio.run(BrowserAnalyzer(infer).analyze(source, "et", tasks=("ner",)))
+    assert result.address_spans_combined is False

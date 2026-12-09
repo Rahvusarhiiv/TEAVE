@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Speed up Estonian archival date extraction on digit-sparse records: the
+  labelled-grammars, historical-calendar, received-stamp and `s.a.` scans
+  anchor at digit positions instead of rescanning the whole document. Results
+  stay identical to the full scans, which the golden tests keep verifying.
+- Restrict the compact Roman-date century-majority expansion to the candidate's
+  own paragraph, matching the same-year anchor rule above it; an unrelated
+  explicit year in another paragraph no longer re-dates `21.X.20`.
+- Keep name recognition on the prose between the endpoints of a recognised
+  duration; only the witnessed endpoint ranges mask model spans.
+- Report address combining only when a reconstruction actually replaced or
+  extended a recognised span, so hosts can tell whether postal joins ran.
+- Size the browser accelerator budget in UTF-8 bytes, matching its buffer
+  limit, so non-ASCII documents no longer skip accelerated date and PII
+  scanning after the accelerator was already loaded.
+- Move the browser date-extraction progress cue to its real position after
+  inference and add a closing identifier-scan cue.
+
 ## 0.2.5
 
 - Read historical Finnish abbreviated month, day and year forms and Estonian

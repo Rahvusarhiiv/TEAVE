@@ -168,11 +168,13 @@ class BrowserAnalyzer:
             execution = {**reply, "model": f"{spec['source']} · FP32 ONNX{decoder_label}", "model_id": spec["id"],
                          "source_revision": spec["revision"], "fallback_reason": "WebGPU unavailable" if fallback else ""}
         if progress and "datetime" in selected:
-            progress("Extracting dates", .86)
+            progress("Extracting dates", .84)
         pii_source = text if pii_text is None else pii_text
         accelerated = []
-        length = max(len(text) if "datetime" in selected else 0,
-                     len(pii_source) if "pii" in selected else 0)
+        # The accelerator budget counts UTF-8 bytes, not code points; one
+        # surrogate-pair or CJK character can cost three or four bytes.
+        length = max(len(text.encode("utf-8", "surrogatepass")) if "datetime" in selected else 0,
+                     len(pii_source.encode("utf-8", "surrogatepass")) if "pii" in selected else 0)
         accelerator = await browser_accelerator(length) if self._accelerate else None
         dates = ()
         if "datetime" in selected:
@@ -186,14 +188,20 @@ class BrowserAnalyzer:
             dates = tuple(extract_dates(text, lang, digit_starts=offsets,reference_date=reference_date))
         if entities:
             if progress:
-                progress("Repairing model spans", .87)
-            date_parts=[part for d in dates for part in (d.components or ((d.start,d.end),))]
-            index = SpanIndex(date_parts,start=lambda p:p[0],end=lambda p:p[1])
+                progress("Repairing model spans", .88)
+            # Component ranges are exact source offsets; the surrounding
+            # span of a prose-crossing duration is not date evidence, so it
+            # must not mask entities.
+            date_parts = [part for d in dates
+                          for part in (d.components or ((d.start, d.end),))]
+            index = SpanIndex(date_parts, start=lambda p: p[0], end=lambda p: p[1])
             non_date = [item for item in entities if not index.any_overlap(item.start, item.end)]
             entities = repair_institution_boundaries(text,repair_subword_boundaries(text, non_date),lang)
             if "datetime" in selected:
                 dates = add_biographical_dates(text, dates, entities)
             entities = combine_address_spans(text, entities, dates=dates)
+        if "pii" in selected and progress:
+            progress("Scanning identifiers", .93)
         # A caller may retain the original OCR transcription in its editor.
         pii = ()
         if "pii" in selected:
@@ -206,5 +214,8 @@ class BrowserAnalyzer:
                     # Encoding limitations, Wasm trap or memory pressure.
                     pass
             pii = finish_pii(pii_source, lang, raw) if raw is not None else recognize_pii(pii_source, lang)
+        # An address is combined only when a reconstruction replaced a
+        # witnessed model span or extended the span list.
+        address_combined = any(span.raw_label == "ADDRESS_RECONSTRUCTION" for span in entities)
         return BrowserAnalysis(Analysis(lang, dates, pii, entities), execution, tuple(accelerated),
-                               address_spans_combined=bool(entities))
+                               address_spans_combined=address_combined)

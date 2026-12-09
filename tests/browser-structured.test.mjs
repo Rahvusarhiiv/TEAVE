@@ -34,6 +34,24 @@ test('Finnish and Latvian gazette monetary formats',()=>{
   assert.deepEqual(analyzer.detectMoneySpans('novērtēta par Ls 6800.',{language:'lv'}).map(x=>[x.currency,x.amounts[0]]),[['LATS','6800']]);
 });
 
+test('whole amounts survive historical spelling and agreeing printed repeats',()=>{
+  const examples=[
+    ['ükstuhat krooni (Kr. 1000)','KROON','1000'],
+    ['2.000 kroo-\nnine','KROON','2000'],
+    ['wiissada wiiskümmend kuus (556)\nrubla','RUBLE','556'],
+    ['12 Rub 28 kop','RUBLE','12.28'],
+    ['88 Rub 50 koppik','RUBLE','88.50'],
+    ['43 Rub 29 koppik','RUBLE','43.29'],
+  ];
+  for(const [surface,code,amount] of examples){
+    const text='📄 '+surface+' korjatud';
+    const rows=analyzer.detectMoneySpans(text);
+    assert.deepEqual(rows.map(row=>[[...text].slice(row.start,row.end).join(''),row.currency,row.amounts[0]]),
+      [[surface,code,amount]],surface);
+  }
+  assert.deepEqual(analyzer.detectMoneySpans('ükstuhat krooni (Kr. 1200)').map(row=>row.amounts[0]),['1000','1200']);
+});
+
 test('historical denominations, subunits and ranges retain the source span',()=>{
   const examples=[
     ['liitrihinnaks -- 25 m.','25 m.','MARK',[25]],

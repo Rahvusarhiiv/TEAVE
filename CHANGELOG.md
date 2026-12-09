@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5
+
+- Read historical Finnish abbreviated month, day and year forms and Estonian
+  registry dates without splitting their fields or mistaking roster names for dates.
+- Merge numbered Estonian street addresses with attached locality tags.
+- Parse OCR-split kroon amounts, written rubles and historical kopeck variants;
+  count an agreeing written/printed amount just once.
+
 ## 0.2.4
 
 - Parse compact, wrapped and spelled-out Estonian dates, same-year intervals,

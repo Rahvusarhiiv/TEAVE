@@ -129,6 +129,16 @@ def test_single_street_tag_recovers_house_number_not_detached_page_number():
         assert source[tag.start:tag.end]=="15 East 125th Street"
 
 
+@pytest.mark.parametrize(("source", "street", "number"), [
+    ("Pärnus, Rüütli uul. No 21.", "Rüütli", "21"),
+    ("Pärnus Ringi uul. N 12", "Ringi", "12"),
+])
+def test_estonian_archival_street_and_number(source, street, number):
+    tag, = combine_address_spans(source, entities(source, ("Pärnus", street)))
+    assert source[tag.start:tag.end] == source.removesuffix(".")
+    assert tag.canonical_text == f"{street} tänav {number}, Pärnus"
+
+
 def test_original_location_spans_can_still_be_requested_from_native_ner():
     from teave import recognize_entities
 

@@ -544,26 +544,28 @@ def _finnish_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
 
     results: list[DateSpan] = []
     day = r"(?P<day>0?[1-9]|[12]\d|3[01])"
-    day_word = rf"(?:päi[vw][{LATIN}]*|p:[ \t]*n[äa])"
+    day_word = rf"(?:päi[vw][{LATIN}]*|p[:.][ \t]*(?:n[äa]|lt[äa]))"
     year = r"(?P<year>1\d{3}|20\d{2}|21\d{2})"
+    field=rf"(?=\s){YEAR_GAP}"
     for month, root in MONTH_ROOTS["fi"]:
-        month_word = rf"(?:{root})[{LATIN}]*"
+        month_word = rf"(?:{root})[{LATIN}]*(?:\.(?!\d))?"
+        month_first=rf"{month_word}{field}{day}[ \t]*\.?{field}{day_word}"
         patterns = (
             re.compile(
-                rf"(?<![{LATIN}\d]){month_word}(?=\s){YEAR_GAP}{day}[ \t]*\.?"
-                rf"(?=\s){YEAR_GAP}{day_word}(?:[ \t]*,)?(?:[ \t]+{year})?"
+                rf"(?<![{LATIN}\d]){month_first}(?:[ \t]*,)?(?:{field}{year}(?!\d))?"
                 rf"(?:[ \t]*(?:vuonna|v\.?))?(?![{LATIN}])",
                 flags=re.IGNORECASE,
             ),
             re.compile(
-                rf"(?<!\d){day}[ \t]*[.,]?(?:[ \t]*{day_word})[ \t]+"
-                rf"{month_word}(?:[ \t]*,)?(?:[ \t]+{year})?"
+                rf"(?<!\d){day}[ \t]*[.,]?[ \t]*{day_word}{field}"
+                rf"{month_word}(?:[ \t]*,)?(?:{field}{year}(?!\d))?"
                 rf"(?:[ \t]*(?:vuonna|v\.?))?(?![{LATIN}])",
                 flags=re.IGNORECASE,
             ),
+            re.compile(rf"\bvuonna{field}{year}(?!\d){field}{month_first}(?!\w)",re.I),
         )
         for index, pattern in enumerate(patterns):
-            for match in (digits.finditer(pattern) if index else pattern.finditer(text)):
+            for match in (digits.finditer(pattern) if index==1 else pattern.finditer(text)):
                 span = _make_day_span(
                     text,
                     match,
@@ -956,12 +958,15 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
         # A labelled deadline can follow either year-first or month-first
         # registry layouts. Restrict the day-word and marker to calendar forms.
         archival_word = _named_month_word(month, root, "et", LATIN)
-        day_fields = (rf"{archival_word}{field_gap}kuu(?:l)?{field_gap}"
+        day_fields = (rf"{archival_word}\.?{field_gap}kuu(?:l)?{field_gap}"
                       rf"(?P<day>0?[1-9]|[12]\d|3[01])\.?{field_gap}"
                       rf"päe(?:v|w)(?:al|ani)(?!\w)")
         for expression in (
             rf"(?<!\w)(?P<year>{YEAR_NUMBER}){YEAR_SEPARATOR}{YEAR_WORD['et']}(?!\w){field_gap}{day_fields}",
             rf"(?<!\w){day_fields}(?=\s){field_gap}(?P<year>{YEAR_NUMBER})"
+            rf"(?:{YEAR_SEPARATOR}{YEAR_WORD['et']}(?!\w))?",
+            rf"(?<!\w)(?P<day>0?[1-9]|[12]\d|3[01])\.?(?=\s){YEAR_GAP}{archival_word}"
+            rf"(?=\s){YEAR_GAP}kuupäe[vw](?:al|a)?(?=\s){YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\d)"
             rf"(?:{YEAR_SEPARATOR}{YEAR_WORD['et']}(?!\w))?",
         ):
             for match in re.finditer(expression, text, re.I):
@@ -1553,7 +1558,7 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
                     'finnish-year-season-range', range_end=f'{match["last"]}-11',
                     temporal_note='From the beginning of the year until autumn; month bounds are approximate.'))
         for month, root in MONTH_ROOTS["fi"]:
-            month_pattern = rf"(?<!\w)(?:{root})[{LATIN}]*(?:\s+(?P<part>alussa|alkupuolella|puolivälissä|lopussa|lopulla|loppupuolella))?\s+(?P<year>1\d{{3}}|20\d{{2}}|21\d{{2}})(?!\d)"
+            month_pattern = rf"(?<!\w)(?:{root})[{LATIN}]*\.?(?:\s+(?P<part>alussa|alkupuolella|puolivälissä|lopussa|lopulla|loppupuolella))?\s+(?P<year>1\d{{3}}|20\d{{2}}|21\d{{2}})(?!\d)"
             for match in re.finditer(month_pattern, text, re.I):
                 # Qualifiers are imprecise; do not invent a particular day.
                 results.append(DateSpan(match[0], f"{match['year']}-{month:02d}", "month",

@@ -93,10 +93,12 @@ def labelled_years(text: str, language: str) -> list[DateSpan]:
     for match, separator in sorted(ranges, key=lambda row: row[0].start()):
         first, last = int(match['first']), int(match['last'])
         if len(match['last']) == 2:
-            if separator != '/': continue
+            finnish_short_range=(language=="fi" and separator in "–—-" and match['prefix']
+                                 and match['prefix'].casefold().lstrip().startswith("vuosina"))
+            if separator != '/' and not finnish_short_range: continue
             last = (first // 100)*100+last
-            if last < first: last += 100
-            if last != first+1: continue
+            if last < first and not finnish_short_range: last += 100
+            if not finnish_short_range and last != first+1: continue
         if first > last or separator == '/' and last != first + 1 and language == 'et':
             continue
         results.append(DateSpan(match[0], str(first), 'year', match.start(), match.end(),

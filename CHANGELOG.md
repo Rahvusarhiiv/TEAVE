@@ -6,7 +6,7 @@
 - Recognise numeric dates with a shared year and decades expressed within a
   named century. Require separators in Estonian BCE abbreviations to avoid
   reading OCR line numbers beside ordinary words as dates.
-- Provide conservative aliases for inflected Estonian country names.
+- Normalize inflected Estonian country names against bundled Unicode CLDR territory names.
 
 ## 0.2.7
 

@@ -27,7 +27,7 @@ def build(outdir: Path, wasm: Path | None = None) -> None:
         "project": project,
         "tool": {"setuptools": {
             "packages": {"find": {"where": ["python"], "namespaces": False}},
-            "package-data": {"teave": ["py.typed", "_pii_patterns.tsv", "_browser_*.mjs", "_accelerator.wasm"]},
+            "package-data": {"teave": ["py.typed", "_pii_patterns.tsv", "_country_names_et.tsv", "_browser_*.mjs", "_accelerator.wasm"]},
         }},
     }
 

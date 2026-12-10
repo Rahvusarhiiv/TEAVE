@@ -26,11 +26,16 @@ def test_ocr_line_number_is_not_a_bce_abbreviation():
 
 
 def test_estonian_alias_survives_ner_offsets():
-    variants=('Egiptusemaal','Egiptusemaalt','Egiptusemaa','Egiptusemaale','Iraanis','Poolas')
+    variants=('Egiptusemaal','Egiptusemaalt','Egiptusemaa','Egiptusemaale','Iraanis','Poolas',
+              'Prantsusmaal','Brasiiliast','Jaapanimaalt','Taanimaal')
     source=' '.join(variants)
     class Model:
         def recognize(self,text,lang):
             return [EntitySpan(text.index(v),text.index(v)+len(v),'LOCATION',.9,'LOC') for v in variants]
     matches=recognize_entities(source,'et',backend=Model())
-    assert [row.canonical_text for row in matches]==['Egiptus']*4+['Iraan','Poola']
-    assert country_alias('Hiiumaal','et') is None
+    assert [row.canonical_text for row in matches]==[
+        'Egiptus','Egiptus','Egiptus','Egiptus','Iraan','Poola','Prantsusmaa','Brasiilia','Jaapan','Taani',
+    ]
+    for unsupported in ('Hiiumaal','Saaremaale','Ameerika','Tartumaalt','Euroopa Liit','tundmatu piirkond'):
+        assert country_alias(unsupported,'et') is None
+    assert country_alias('Iraanis','fi') is None

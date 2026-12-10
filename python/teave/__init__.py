@@ -16,6 +16,7 @@ from ._language import Language, LanguageError, detect_language, resolve_languag
 from ._ner import EntitySpan, NERBackend, OnnxNER, TransformerNER, checked_entities
 from ._addresses import combine_address_spans
 from ._browser_boundary import repair_institution_boundaries
+from ._acronyms import link_organisation_acronyms
 from ._pii import PII_BACKEND, PIISpan, _pii_many, default_workers, recognize_pii, redact
 from .grouping import NameGroup, group_names
 
@@ -57,7 +58,7 @@ def recognize_entities(text: str, language: str | None = None, *, backend: NERBa
     lang = resolve_language(text, language)
     spans = checked_entities(text, lang,
                              backend if backend is not None else _default_ner())
-    spans = repair_institution_boundaries(text,spans,lang)
+    spans = link_organisation_acronyms(text, repair_institution_boundaries(text,spans,lang), lang)
     return combine_address_spans(text, spans) if combine_addresses else spans
 
 

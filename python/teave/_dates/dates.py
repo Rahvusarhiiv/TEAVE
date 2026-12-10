@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from dataclasses import replace
 from datetime import date
 from typing import Sequence
@@ -21,7 +20,7 @@ CYRILLIC = "А-Яа-яЁё"
 MONTH_ROOTS: dict[str, list[tuple[int, str]]] = {
     "et": [
         (1, r"jaanuar|jaan"),
-        (2, r"veebruar|veebr|weebruar|weebr|februar|febr"),
+        (2, r"veebruar|veebuar|veebr|weebruar|weebr|februar|febr"),
         (3, r"märts"),
         (4, r"aprill|apr"),
         (5, r"mai"),
@@ -96,7 +95,7 @@ ROMAN_MONTHS = {
 # one vocabulary rather than guessing which words in a date contain its value.
 ESTONIAN_ARCHIVAL_MONTHS = {
     1: r"(?:jaanuar|januar|janvar)(?:i(?:l|s|st|ni|ga)?)?",
-    2: r"(?:(?:veebruar|weebruar|vebruar|webruar|webrur|februar|febr)(?:i(?:l|s|st|ni|ga)?)?|[vw]eeb\.)",
+    2: r"(?:(?:veebruar|veebuar|weebruar|vebruar|webruar|webrur|februar|febr)(?:i(?:l|s|st|ni|ga|t)?)?|[vw]eeb\.)",
     3: r"(?:märts|marts|mä[ \t]+ts|mart)(?:i(?:l|s|st|ni|ga)?)?",
     4: r"(?:aprill|april)(?:i(?:l|s|st|ni|ga)?)?",
     5: r"mai(?:l|s|st|ni|ga)?",
@@ -131,15 +130,6 @@ _ESTONIAN_OLD_ORTHOGRAPHY = re.compile(
     rf"(?<![{LATIN}])"
     rf"(?:wladiwostok|moskwa|wälisministeerium|wabarii|walitsu|wenemaa|päew)"
     rf"[{LATIN}]*(?![{LATIN}])",
-    flags=re.IGNORECASE,
-)
-_ESTONIAN_ARCHIVAL_TERMS = re.compile(
-    r"\b(?:kullerpass\w*|reversaal\w*|kartotee\w*|"
-    r"väljaandmis\w*\s+kuupäev\w*)\b",
-    flags=re.IGNORECASE,
-)
-_COMPACT_ROMAN_DATE = re.compile(
-    r"\d{1,2}\.(?:XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\.?[ \t]*\d{2}",
     flags=re.IGNORECASE,
 )
 _ESTONIAN_THIS_YEAR = rf"(?=\s){YEAR_GAP}s[ \t]*\.[ \t]*a\.?(?!\w)"
@@ -204,31 +194,7 @@ def _archival_two_digit_year(
         return 1900 + short_year
     if short_year >= 30:
         return None
-    # A long run of explicit dates is stronger evidence than a modern pivot
-    # rule. This handles a compact archival value such as ``21.X.20`` inside a
-    # document whose other dates overwhelmingly fall in 1920--1940. Requiring
-    # Roman month notation, at least three anchors, a four-to-one century
-    # majority, and proximity to that century's observed range keeps a single
-    # stray historical year from changing a modern date.
-    if notation == "roman":
-        explicit_years = [int(item.group(1)) for item in _EXPLICIT_YEAR.finditer(text)]
-        century_counts = Counter(year // 100 for year in explicit_years)
-        if century_counts:
-            century, count = century_counts.most_common(1)[0]
-            if count >= 3 and count * 5 >= len(explicit_years) * 4:
-                same_century = [
-                    year for year in explicit_years if year // 100 == century
-                ]
-                inferred = century * 100 + short_year
-                if min(same_century) - 15 <= inferred <= max(same_century) + 15:
-                    return inferred
     if _ESTONIAN_OLD_ORTHOGRAPHY.search(paragraph):
-        return 1900 + short_year
-    if (
-        notation == "roman"
-        and _COMPACT_ROMAN_DATE.fullmatch(match.group(0))
-        and _ESTONIAN_ARCHIVAL_TERMS.search(paragraph)
-    ):
         return 1900 + short_year
     return None
 
@@ -933,7 +899,7 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
         6: r"(?:(?:juuni|juni)(?:l|s|st|ni|ga)?|jaani)",
     }
     explicit_document_years = {
-        int(match.group(1)) for match in _EXPLICIT_YEAR.finditer(text)
+        int(match.group(1)) for match in digits.finditer(_EXPLICIT_YEAR)
     }
     same_year = next(iter(explicit_document_years)) if len(explicit_document_years) == 1 else None
     for month, root in same_year_months.items():
@@ -1595,7 +1561,7 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
         for match in re.finditer(
             r"(?<!\w)(?P<year>1\d{2}0|20\d0|21\d0)"
             r"(?:[-–]?nd(?:atel|atest|ad|ate)(?:[ \t]+aasta(?:tel|test|te))?|\.[ \t]*aasta(?:tel|teni|te))\b"
-            r"(?:[ \t]+(?P<part>algu\w*|lõpu\w*|keske\w*))?",
+            r"(?:[ \t]+(?P<part>algu\w*|lõp(?:p|u\w*|us)|keske\w*))?",
             text, re.I,
         ):
             base = int(match["year"])
@@ -1610,7 +1576,7 @@ def _decade_part(value):
     part=(value or '').casefold()
     if part.startswith(('algu','al')):
         return 0,4
-    if part.startswith(('lõpu','lop')):
+    if part.startswith(('lõp','lop')):
         return 6,9
     if part.startswith(('keske','puoli')):
         return 4,6
@@ -1733,7 +1699,9 @@ def _estonian_year_first_partial_dates(text: str, digits: DigitIndex) -> list[Da
                 temporal_note="Approximate northern-hemisphere season, not exact stated endpoints.",
             )
         )
-    for match in re.finditer(rf"{year_prefix}(?P<part>algul|l[õö]pu(?:l|-?{YEAR_GAP}ni)|k[ea]skpaiku)\b", text, re.I):
+    for match in re.finditer(rf"{year_prefix}(?P<part>alg(?:ul|us(?:es|t)?)|l[õö]p(?:p|u(?:l|s|-?{YEAR_GAP}ni))|k[ea]skpaiku)\b", text, re.I):
+        if re.search(r"(?i)\baastate\b",match[0]):
+            continue  # The decade grammar retains the range.
         year = match['year']
         # Year parts are approximate, not assertions of exact month bounds.
         results.append(DateSpan(match[0], year, 'year', match.start(), match.end(), 'estonian-approximate-year-part', temporal_note=f"Approximate part of year: {match['part']}; exact bounds not stated."))
@@ -1742,7 +1710,7 @@ def _estonian_year_first_partial_dates(text: str, digits: DigitIndex) -> list[Da
 
 def _estonian_month_word(month: int, root: str) -> str:
     suffix = (r'(?:l|s|st|ni|ks|le|lt|ga|kuu(?:s|st|ni|l)?)?' if month == 5 else
-              r'(?:i(?:l|s|st|ni|ks|le|lt|ga)?|l|s|st|ni|ks|le|lt|ga|i?kuu(?:s|st|ni|l)?)?')
+              r'(?:i(?:l|s|st|t|ni|ks|le|lt|ga)?|l|s|st|t|it|is|ni|ks|le|lt|ga|i?kuu(?:s|st|ni|l)?)?')
     return rf'(?:{root}){suffix}(?!\w)'
 
 
@@ -1750,7 +1718,9 @@ def _estonian_month_periods(text: str) -> list[DateSpan]:
     """Month endpoints and labelled quarters, without guessing missing days."""
     results = []
     for month, root in MONTH_ROOTS['et']:
-        for match in re.finditer(rf'(?<!\w){_estonian_month_word(month, root)}\.?(?:[ \t]+kuu(?:s|st|ni|l)?)?'
+        modern = rf"(?:{root})(?:is|it)?(?!\w)" if month==2 else r"(?!)"
+        for match in re.finditer(rf'(?<!\w)(?:{_estonian_month_word(month, root)}|{modern})\.?(?:[ \t]+kuu(?:s|st|ni|l)?)?'
+                                rf'(?:[ \t]+(?P<part>alguses|algul|lõpus|lõpul|keskel))?'
                                 rf'{YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)', text, re.I):
             if re.search(rf"{YEAR_NUMBER}{YEAR_SEPARATOR}{YEAR_WORD['et']}[, ]*{YEAR_GAP}$",
                          text[max(0,match.start()-40):match.start()],re.I):
@@ -1760,7 +1730,8 @@ def _estonian_month_periods(text: str) -> list[DateSpan]:
             if '\n' in match[0] and re.search(r'(?<!\d)\d{1,2}["”’\']?\.?[ \t]+$',text[max(0,match.start()-18):match.start()]):
                 continue
             results.append(DateSpan(match[0], f'{match["year"]}-{month:02d}', 'month',
-                match.start(), match.end(), 'estonian-month-year'))
+                match.start(), match.end(), 'estonian-month-year',
+                temporal_note=f"Part of month: {match['part']}; exact days not stated." if match['part'] else ""))
     for match in re.finditer(rf'(?<!\w)(?P<year>{YEAR_NUMBER}){YEAR_SEPARATOR}'
         rf'(?:{ESTONIAN_YEAR_WORD}|a\.?)(?!\w){YEAR_GAP}(?P<quarter>IV|III|II|I|[1-4])\.?'
         rf'{YEAR_GAP}kvartal[{LATIN}]*(?!\w)', text, re.I):
@@ -1873,12 +1844,108 @@ _ET_MONTH_FORMS = tuple((month,re.compile(
 _ET_MONTH = "(?:"+"|".join(pattern.pattern for _,pattern in _ET_MONTH_FORMS)+")"
 
 
+def _estonian_calendar_context(text: str, dates: list[DateSpan]) -> list[DateSpan]:
+    """Resolve locally witnessed elisions without highlighting intervening prose."""
+    out=[]
+    skipped=set()
+    anchor=None
+    chronology_until=0
+    for i,item in enumerate(dates):
+        if i in skipped:
+            continue
+        look=text[item.end:item.end+85]
+        if item.pattern=="estonian-season-duration" and item.range_end:
+            recurring=re.match(r"(?i)[ \t]+(?P<half>esimese|teise)[ \t]+poole[ \t]+igal[ \t]+"
+                               r"(?P<weekday>esmaspäeval|teisipäeval|kolmapäeval|neljapäeval|reedel|laupäeval|pühapäeval)\b",look)
+            if recurring:
+                # The season is already approximate; a half-season does not
+                # license either an exact start day or a list of dates.
+                end=item.end+recurring.end()
+                if i+1<len(dates) and dates[i+1].pattern=="estonian-weekday" and dates[i+1].end<=end:
+                    skipped.add(i+1)
+                item=replace(item,text=text[item.start:end],end=end,
+                             temporal_note=f"Recurring weekday: {recurring['weekday']}; {recurring['half']} poole (approximate season).")
+        is_explicit=bool(re.fullmatch(r"[12]\d{3}-\d\d-\d\d",item.normalized))
+        if item.precision=="day" and item.normalized.startswith("--"):
+            explicit_same=re.match(r"(?i)[ \t]+samal[ \t]+aastal\b",look)
+            meeting=re.match(rf"(?i)[ \t]+(?:nõukogu[ \t]+)?(?:koosolekul|istungil)[ \t]+(?P<year>{YEAR_NUMBER})(?:\.[ \t]*aastal)?\b",look)
+            inferred=None
+            if explicit_same and anchor and item.start-anchor.end<=2500:
+                inferred=anchor.normalized[:4]
+                item=replace(item,end=item.end+explicit_same.end(),text=text[item.start:item.end+explicit_same.end()])
+            elif explicit_same:
+                item=replace(item,end=item.end+explicit_same.end(),text=text[item.start:item.end+explicit_same.end()],
+                             temporal_note="Same year stated, but no unambiguous preceding year is present.")
+            elif meeting:
+                inferred=meeting["year"]
+                year_bounds=(item.end+meeting.start("year"),item.end+meeting.end())
+                if i+1<len(dates) and dates[i+1].start==year_bounds[0] and dates[i+1].normalized==inferred:
+                    skipped.add(i+1)
+                item=replace(item,components=((item.start,item.end),year_bounds),end=year_bounds[1],
+                             text=text[item.start:year_bounds[1]])
+            elif (anchor and item.start<chronology_until
+                  and item.normalized[2:4]==anchor.normalized[5:7]
+                  and int(item.normalized[-2:])>=int(anchor.normalized[-2:])):
+                inferred=anchor.normalized[:4]
+            if inferred and (value:=_normalized(int(inferred),int(item.normalized[2:4]),int(item.normalized[-2:]))):
+                item=replace(item,normalized=value,temporal_note="Year inferred from nearby source context.")
+        if item.precision=="day" and re.fullmatch(r"[12]\d{3}-\d\d-\d\d",item.normalized):
+            if is_explicit:
+                anchor=item
+                # Infer across paragraphs only for a local run of at least
+                # two subsequent days in the anchor's month. Other dated
+                # passages elsewhere in the document do not break this run.
+                shared=0
+                chronology_until=0
+                for later in dates[i+1:i+14]:
+                    if later.start-item.end>5500 or not later.normalized.startswith("--"+item.normalized[5:7]+"-"):
+                        break
+                    if later.precision=="day" and int(later.normalized[-2:])>=int(item.normalized[-2:]):
+                        shared+=1
+                        chronology_until=later.end
+                if shared<2:
+                    chronology_until=0
+            lead=re.search(rf"(?<![\w/])(?P<year>{YEAR_NUMBER})[ \t]*[–—-][ \t]*$",text[max(0,item.start-18):item.start])
+            if lead and lead["year"]<=item.normalized[:4]:
+                start=item.start-18+lead.start() if item.start>=18 else lead.start()
+                item=replace(item,start=start,text=text[start:item.end],range_end=item.normalized,
+                             normalized=lead["year"],precision="year",pattern="dash-date-duration")
+        tail=re.match(r"(?i)[ \t]+(?:alg(?:us(?:es)?|ul)|lõp(?:p|us|ul))\b",look)
+        if item.precision=="year" and tail and re.search(r"(?i)\baasta\w*\.?$",item.text):
+            item=replace(item,end=item.end+tail.end(),text=text[item.start:item.end+tail.end()],
+                         temporal_note="Approximate part of year; exact bounds not stated.")
+        if item.precision=="year":
+            before=text[max(out[-1].end if out else 0,item.start-90):item.start]
+            prior=re.search(rf"(?P<year>{YEAR_NUMBER})\.[ \t]+(?:ja|kui)[ \t]+(?:[^.!?\d\n]{{0,30}}[ \t]+)?$",before,re.I)
+            if prior and re.search(r"(?i)\baasta",item.text):
+                start=item.start-len(before)+prior.start()
+                out.append(DateSpan(text[start:start+5],prior["year"],"year",start,start+5,"shared-year-label"))
+        out.append(item)
+    return out
+
+
 def _estonian_periods_with_shared_fields(text: str) -> list[DateSpan]:
     """Only explicit month words or interval cues may license a shared year."""
     def month(value):
         return next(number for number,pattern in _ET_MONTH_FORMS if pattern.fullmatch(value))
 
     spans = []
+    for m in re.finditer(rf"(?<!\w)(?P<a>{_ET_MONTH})[ \t]*[-–—/][ \t]*(?P<b>{_ET_MONTH})"
+                        rf"(?=\s){YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)",text,re.I):
+        first,last=month(m["a"]),month(m["b"])
+        if first<=last:
+            spans.append(DateSpan(m[0],f"{m['year']}-{first:02}","month",*m.span(),"estonian-year-month-period",
+                                  range_end=f"{m['year']}-{last:02}",
+                                  temporal_note="Shared year; a slash may indicate alternatives." if "/" in m[0] else ""))
+    for m in re.finditer(rf"(?i)\b(?P<season>kevadel|suvel|sügisel|talvel)[ \t]+(?P<year>{YEAR_NUMBER})(?!\w)",text):
+        start,end={"kevadel":(3,5),"suvel":(6,8),"sügisel":(9,11),"talvel":(12,2)}[m["season"].casefold()]
+        year=int(m["year"])
+        spans.append(DateSpan(m[0],f"{year:04}-{start:02}","month",*m.span(),"estonian-season-duration",
+                              range_end=f"{year+(start>end):04}-{end:02}",temporal_note="Approximate season."))
+    for m in re.finditer(rf"(?i)(?<=\s)(?P<year>{YEAR_NUMBER})\.[ \t]+(?P<part>alguses|lõpus)\b",text):
+        if re.search(rf"(?i){YEAR_NUMBER}\.\s+aasta\b[^.!?\d\n]{{1,32}}\bja\s*$",text[max(0,m.start()-65):m.start()]):
+            spans.append(DateSpan(m[0],m["year"],"year",*m.span(),"estonian-approximate-year-part",
+                                  temporal_note="Approximate part of year; exact bounds not stated."))
     for m in re.finditer(rf"(?<!\w)(?P<year>{YEAR_NUMBER})\.?[ \t]+(?P<a>{_ET_MONTH})"
                         rf"(?:[ \t]*[–—-][ \t]*(?P<b>{_ET_MONTH}))?", text,re.I):
         first,last=month(m['a']),month(m['b']) if m['b'] else None
@@ -1983,11 +2050,14 @@ def _merge_estonian_duration_ranges(
                    and second.pattern in {"estonian-year-first-month","estonian-approximate-year-part","estonian-season-duration"}
                    and re.sub(r"[\s-]","",second.text.casefold()).endswith("ni")
                    and re.fullmatch(r"[ \t]*(?:\r?\n[ \t]*)?",gap))
-        if len(gap) > 160 or not (inflected or re.search(r"\bkuni\b", gap, flags=re.IGNORECASE)):
+        directional=(re.search(r"\b(?:alusta\w*|algas|alates)\b",text[max(0,first.start-160):first.start],re.I)
+                     and re.search(r"\b(?:lõpeta\w*|lõppes|kestab)\b",gap,re.I)
+                     and (second.text.casefold().endswith("ni") or second.text.casefold().endswith("samal aastal")))
+        if len(gap) > 160 or not (inflected or directional or re.search(r"\bkuni\b", gap, flags=re.IGNORECASE)):
             continue
         # A connector cannot skip an intervening date or a new sentence. The
         # endpoint belongs to this clause, not the next unrelated year mention.
-        if re.search(r"\b\d{4}\b|[.!?][ \t\n]+[A-ZÀ-Ž]", gap):
+        if re.search(r"\b\d{4}\b|[!?][ \t\n]+|\.[ \t\n]+[A-ZÀ-Ž]", gap) or "\n\n" in gap:
             continue
         start_value, end_value = first.normalized, second.range_end or second.normalized
         note = ""
@@ -2315,6 +2385,7 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
     if language == "et":
         merged = _estonian_adjacent_date_context(text, reject_roster_dates(text,merged))
         merged = recognize_schedules(text,merged,_ET_MONTH_FORMS)
+        merged = _estonian_calendar_context(text,merged)
     merged = _merge_estonian_duration_ranges(text, merged) if language == "et" else merged
     merged = _merge_dash_date_ranges(text, merged)
     merged = _attach_numeric_clock_times(text, merged)

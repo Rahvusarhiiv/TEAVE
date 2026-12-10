@@ -4,6 +4,25 @@ import {createStructuredAnalyzer} from '../python/teave/_browser_structured.mjs'
 
 const analyzer=createStructuredAnalyzer(()=>undefined);
 
+test('Estonian written scale, abbreviated scale, and repeated amounts',()=>{
+  const examples=[
+    ['üheksakümmend üheksa krooni 03 senti\n(Kr. 99,03)',[99.03],'KROON'],
+    ['üle nelja miljoni rubla,',[4e6],'RUBLE'],
+    ['maksis viis miljonit krooni',[5e6],'KROON'],
+    ['nt kuus eurot.',[6],'EUR'],
+    ['orienteeruvalt 90 milj. rubla',[90e6],'RUBLE'],
+    ['eelarvest 45–50 milj. rubla',[45e6,50e6],'RUBLE'],
+    ['käivet 140 miljardi euroni',[140e9],'EUR'],
+    ['üle poole miljoni euro',[500000],'EUR']
+  ];
+  for(const [text,values,currency] of examples){
+    const {money}=analyzer.recognizeStructured(text,{language:'et'});
+    assert.equal(money.length,1,text);
+    assert.equal(money[0].currency,currency,text);
+    assert.deepEqual(money[0].amounts.map((n,i)=>Number(n)*money[0].multipliers[i]),values,text);
+  }
+});
+
 test('written and repeated archival amounts, ending dots and minor units',()=>{
   const rows=[
     ['tasuks 461. kr. millest','461','KROON'],

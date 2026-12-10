@@ -57,3 +57,13 @@ def test_finnish_until_range_uses_year_cases_and_optional_postposition(text):
 def test_finnish_until_range_does_not_cross_a_paragraph_or_apply_to_quantities():
     assert not any(d.range_end for d in recognize_datetimes("vuodesta 1986\n\nvuoteen 1991 asti", "fi"))
     assert not recognize_datetimes("määrä nousi 1986 litrasta 1991 litraan asti", "fi")
+
+
+def test_roman_century_majority_stays_inside_its_paragraph():
+    from teave import recognize_datetimes
+
+    text = ("Kinnituses on 8.III.17 ja 1917. aasta aruanne. Uus leht algab.\n\n"
+            "Siin on 8.III.17 kuupäev.")
+    roman = [item for item in recognize_datetimes(text, "et")
+             if item.pattern == "roman-month"]
+    assert [item.normalized for item in roman] == ["1917-03-08", "1917-03-08"]

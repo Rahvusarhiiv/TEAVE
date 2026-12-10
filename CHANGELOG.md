@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.7
+
+- Parse Estonian half-years, early and late months, seasons, semesters,
+  shorthand year ranges and weekday dayparts. Preserve uncertain editorial
+  relative dates instead of binding them to an unrelated archival date.
+- Keep surname-first roster lines separate and reconstruct floor-bearing
+  street spans without treating the floor as part of the building number.
+- Recognise shared monetary units, directional amounts and abbreviated
+  subsequent sums in Estonian prose.
+- Expose checksum validation and caller-supplied ISBN range-file decoding
+  without adding a network dependency.
+
 ## 0.2.6
 
 - Index explicit numeric year anchors without altering month-led and quoted

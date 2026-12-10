@@ -4,6 +4,22 @@ import {createStructuredAnalyzer} from '../python/teave/_browser_structured.mjs'
 
 const analyzer=createStructuredAnalyzer(()=>undefined);
 
+test('Estonian price clauses allow locally shared currency without matching unrelated numbers',()=>{
+  const examples=[
+    ['10 miljoni krooni eest, millest kahe kuuga maksti ära umbes 3,5 miljonit.', [10e6,3.5e6]],
+    ['1994. aastal oli 209 miljonit krooni, jõudis 309 miljonini 1997. aastal.',[209e6,309e6]],
+    ['2075-lt 5103 kroonini.',[2075,5103]],
+    ['21,7 miljonit (arvutuslikult oleks pidanud laekuma 26,7 miljonit) krooni.',[21.7e6,26.7e6]],
+    ['ühelises toas maksis 180, kahelises 140 ja kolmelises 100 krooni nädalas',[180,140,100]],
+    ['veel 200 000 Rootsi krooniga tomograafi',[200000]],
+    ['eest kaht miljonit krooni',[2000000]],
+  ];
+  for(const [text,values] of examples){
+    const {money}=analyzer.recognizeStructured(text,{language:'et'});
+    assert.deepEqual(money.map(r=>Number(r.amounts[0])*r.multipliers[0]),values,text);
+  }
+});
+
 test('Estonian written scale, abbreviated scale, and repeated amounts',()=>{
   const examples=[
     ['üheksakümmend üheksa krooni 03 senti\n(Kr. 99,03)',[99.03],'KROON'],

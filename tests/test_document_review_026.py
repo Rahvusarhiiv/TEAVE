@@ -5,7 +5,7 @@ from teave._acronyms import link_organisation_acronyms
 
 
 @pytest.mark.parametrize(("source", "expected"), [
-    ("Juuni lõpus 1992 valis", [("1992-06", None)]),
+    ("Juuni lõpus 1992 valis", [("1992-06-21", "1992-06-30")]),
     ("ja veebuaris 2005 esitati", [("2005-02", None)]),
     ("parlamenti kevadel 2000 ja", [("2000-03", "2000-05")]),
     ("märtsis-aprillis 2000", [("2000-03", "2000-04")]),

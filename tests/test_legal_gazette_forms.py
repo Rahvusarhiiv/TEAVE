@@ -16,13 +16,13 @@ from teave._ner import EntitySpan
     ("1917 ning 1918 a.", [("1917", None, None),("1918", None, None)]),
     ("1918 a.jaanuaril", [("1918-01", None, None)]),
     ("1918 a.veebruaril", [("1918-02", None, None)]),
-    ("1918 a. veebruari algul", [("1918-02", None, None)]),
-    ("1919 a. oktoobrikuu viimaseil\npäivil", [("1919-10", None, None)]),
+    ("1918 a. veebruari algul", [("1918-02-01", "1918-02-10", None)]),
+    ("1919 a. oktoobrikuu viimaseil\npäivil", [("1919-10-21", "1919-10-31", None)]),
     ("1919 aastal. Üritus 10-14 novembril s.a.", [("1919", None, None),("1919-11-10","1919-11-14", None)]),
     ("28-mal novembril 1920 a.", [("1920-11-28", None, None)]),
     ("1918 aas\ntast kuni 1919 a. sügiseni", [("1918", "1919-11", None)]),
     ("1919 a.keva-\ndel", [("1919-03", "1919-05", None)]),
-    ("1919 a.augusti keskpäivil", [("1919-08", None, None)]),
+    ("1919 a.augusti keskpäivil", [("1919-08-11", "1919-08-20", None)]),
     ("1918 a.novembrist 1919 a.aprillini", [("1918-11", "1919-04", None)]),
     ("1918 a.märtsist 1919 a.löpu-\nni", [("1918-03", "1919", None)]),
     ("n.a. N 1019 - 1932 a),", [("1932", None, None)]),
@@ -34,10 +34,10 @@ def test_archival_date_spans(text,values):
     assert all(text[r.start:r.end]==r.text for r in rows)
 
 
-def test_month_qualifiers_retained_without_inventing_day_bounds():
+def test_month_qualifiers_use_disclosed_display_bounds():
     for text in ("1918 a. veebruari algul","1919 a. oktoobrikuu viimaseil\npäivil","1919 a.augusti keskpäivil"):
         row,=recognize_datetimes(text,"et")
-        assert row.text==text and row.precision=="month" and "exact days not stated" in row.temporal_note
+        assert row.text==text and row.range_end and "bounds are conventions" in row.temporal_note
 
 
 def test_finnish_and_latvian_archive_clocks():

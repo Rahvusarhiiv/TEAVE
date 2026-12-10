@@ -13,6 +13,7 @@ from .span_index import DisjointIntervals, SpanIndex
 from .era_dates import era_dates, parenthetical_calendar_dates
 from .relative import relative_days
 from .schedules import recognize_schedules, reject_roster_dates
+from .periods import academic_years, estonian_periods
 
 LATIN = "A-Za-zÀ-ÖØ-öø-ÿĀ-ž"
 CYRILLIC = "А-Яа-яЁё"
@@ -1561,7 +1562,7 @@ def _year_dates(text: str, language: str) -> list[DateSpan]:
         for match in re.finditer(
             r"(?<!\w)(?P<year>1\d{2}0|20\d0|21\d0)"
             r"(?:[-–]?nd(?:atel|atest|ad|ate)(?:[ \t]+aasta(?:tel|test|te))?|\.[ \t]*aasta(?:tel|teni|te))\b"
-            r"(?:[ \t]+(?P<part>algu\w*|lõp(?:p|u\w*|us)|keske\w*))?",
+            r"(?:[ \t]+(?P<part>algu\w*|lõp(?:p|u\w*|us)|kesk(?:e|paig)\w*))?",
             text, re.I,
         ):
             base = int(match["year"])
@@ -1578,7 +1579,7 @@ def _decade_part(value):
         return 0,4
     if part.startswith(('lõp','lop')):
         return 6,9
-    if part.startswith(('keske','puoli')):
+    if part.startswith(('kesk','puoli')):
         return 4,6
     return 0,9
 
@@ -1849,6 +1850,7 @@ def _estonian_calendar_context(text: str, dates: list[DateSpan]) -> list[DateSpa
     out=[]
     skipped=set()
     anchor=None
+    year_anchor=None
     chronology_until=0
     for i,item in enumerate(dates):
         if i in skipped:
@@ -1866,10 +1868,14 @@ def _estonian_calendar_context(text: str, dates: list[DateSpan]) -> list[DateSpa
                 item=replace(item,text=text[item.start:end],end=end,
                              temporal_note=f"Recurring weekday: {recurring['weekday']}; {recurring['half']} poole (approximate season).")
         is_explicit=bool(re.fullmatch(r"[12]\d{3}-\d\d-\d\d",item.normalized))
+        if (item.precision=="year" and not item.range_end and re.fullmatch(r"[12]\d{3}",item.normalized)
+                and re.search(r"(?i)\baasta\w*\b|\ba\.?(?!\w)",item.text)):
+            year_anchor=item
         if item.precision=="day" and item.normalized.startswith("--"):
             explicit_same=re.match(r"(?i)[ \t]+samal[ \t]+aastal\b",look)
             meeting=re.match(rf"(?i)[ \t]+(?:nõukogu[ \t]+)?(?:koosolekul|istungil)[ \t]+(?P<year>{YEAR_NUMBER})(?:\.[ \t]*aastal)?\b",look)
             inferred=None
+            next_date=dates[i+1] if i+1<len(dates) else None
             if explicit_same and anchor and item.start-anchor.end<=2500:
                 inferred=anchor.normalized[:4]
                 item=replace(item,end=item.end+explicit_same.end(),text=text[item.start:item.end+explicit_same.end()])
@@ -1883,15 +1889,31 @@ def _estonian_calendar_context(text: str, dates: list[DateSpan]) -> list[DateSpa
                     skipped.add(i+1)
                 item=replace(item,components=((item.start,item.end),year_bounds),end=year_bounds[1],
                              text=text[item.start:year_bounds[1]])
+            elif (next_date and re.fullmatch(r"[12]\d{3}-\d\d-\d\d",next_date.normalized)
+                  and re.fullmatch(r"[ \t]*/[ \t]*",text[item.end:next_date.start])):
+                inferred=next_date.normalized[:4]
             elif (anchor and item.start<chronology_until
                   and item.normalized[2:4]==anchor.normalized[5:7]
                   and int(item.normalized[-2:])>=int(anchor.normalized[-2:])):
                 inferred=anchor.normalized[:4]
+            elif (year_anchor and item.start-year_anchor.end<=180
+                  and not re.search(r"\n[\r \t]*\n|\b[12]\d{3}\b",text[year_anchor.end:item.start])):
+                witnessed_year=year_anchor.normalized
+                previous=text[max(year_anchor.end,item.start-35):item.start]
+                weekday=next((number for root,number in _ET_WEEKDAY_ROOTS.items()
+                              if re.search(rf"\b{root}\w*[, \t]*$",previous,re.I)),None)
+                try:
+                    check=date(int(witnessed_year),int(item.normalized[2:4]),int(item.normalized[-2:]))
+                    if weekday is None or check.weekday()==weekday:
+                        inferred=witnessed_year
+                except ValueError:
+                    pass
             if inferred and (value:=_normalized(int(inferred),int(item.normalized[2:4]),int(item.normalized[-2:]))):
                 item=replace(item,normalized=value,temporal_note="Year inferred from nearby source context.")
         if item.precision=="day" and re.fullmatch(r"[12]\d{3}-\d\d-\d\d",item.normalized):
             if is_explicit:
                 anchor=item
+                year_anchor=None
                 # Infer across paragraphs only for a local run of at least
                 # two subsequent days in the anchor's month. Other dated
                 # passages elsewhere in the document do not break this run.
@@ -2124,7 +2146,8 @@ def _resolve_overlaps(candidates: list[DateSpan]) -> list[DateSpan]:
     occupied = DisjointIntervals()
     for candidate in sorted(
         candidates,
-        key=lambda item: (-(item.end - item.start), item.start, item.normalized),
+        key=lambda item: (-(item.end - item.start), item.start,
+                          item.pattern!='estonian-bounded-period', item.normalized),
     ):
         if not occupied.claim(candidate.start, candidate.end):
             continue
@@ -2182,6 +2205,13 @@ _ET_WEEKDAY = re.compile(
     r"\b(?:esmas|teisi|kolma|nelja|lau|püha)päe[vw](?:al|ast|ani|aks|a|ad|iti)?\b"
     r"|\breede(?:l|ni|st|ks|d|i)?\b", re.I
 )
+_ET_DAYPART = r"varahommikul|hommikul|hommikuti|keskpäeval|pärastlõunal?|päeval|õhtul|õhtuti"
+_ET_DAYPART_HOURS = {
+    'varahommikul': ('04:00','08:00'), 'hommikul': ('06:00','12:00'),
+    'hommikuti': ('06:00','12:00'), 'keskpäeval': ('11:00','13:00'),
+    'päeval': ('12:00','18:00'), 'pärastlõuna': ('12:00','18:00'),
+    'pärastlõunal': ('12:00','18:00'), 'õhtul': ('18:00','23:59'), 'õhtuti': ('18:00','23:59'),
+}
 
 
 def _estonian_clock_value(match: re.Match[str]):
@@ -2231,13 +2261,13 @@ def _attach_estonian_dayparts(text: str, dates: list[DateSpan]) -> list[DateSpan
     for item in dates:
         end, start = item.end, item.start
         tail = text[end:end+70]
-        daypart = re.match(r"\s+(hommikul|õhtul|päeval)\b", tail, re.I)
-        prefix = re.search(r"(?iu)\b(hommikul|õhtul|päeval)\s+$", text[max(0,start-20):start])
+        daypart = re.match(rf"\s+({_ET_DAYPART})\b", tail, re.I) if item.precision=='day' and not item.range_end else None
+        prefix = re.search(rf"(?iu)\b({_ET_DAYPART})\s+$", text[max(0,start-22):start]) if item.precision=='day' and not item.range_end else None
         part = (daypart[1] if daypart else prefix[1] if prefix else '').casefold()
         if daypart:
             end += daypart.end()
         if prefix:
-            start = max(0,start-20)+prefix.start()
+            start = max(0,start-22)+prefix.start()
         week = re.match(r"\s*\(\s*(?:oli\s+)?(?P<day>esmaspäev|teisipäev|kolmapäev|neljapäev|reede|laupäev|pühapäev)\s*\)", text[end:end+60], re.I)
         weekday = _ET_WEEKDAY_ROOTS[week['day'].casefold()] if week else None
         if week:
@@ -2252,7 +2282,7 @@ def _attach_estonian_dayparts(text: str, dates: list[DateSpan]) -> list[DateSpan
                 start = max(0,start-48)+prefix_week.start()
         changes = dict(start=start, end=end, text=text[start:end], weekday=weekday)
         if part and not item.time:
-            low, high = {"hommikul": ("06:00", "12:00"), "päeval": ("12:00", "18:00"), "õhtul": ("18:00", "23:59")}[part]
+            low, high = _ET_DAYPART_HOURS[part]
             changes.update(time=low, time_end=high, time_approximate=True,
                            temporal_note="Approximate daypart window; these hour bounds are display conventions, not stated times.")
         if weekday is not None:
@@ -2301,7 +2331,14 @@ def _estonian_unanchored_times(text: str, dates: Sequence[DateSpan]) -> list[Dat
         if occupied.any_overlap(*match.span()):
             continue
         weekday = next(number for root,number in _ET_WEEKDAY_ROOTS.items() if match[0].casefold().replace("w","v").startswith(root))
-        extra.append(DateSpan(match[0],match[0],"weekday",*match.span(),"estonian-weekday",weekday=weekday))
+        part=re.match(rf"[ \t]+({_ET_DAYPART})\b",text[match.end():match.end()+30],re.I)
+        end=match.end()
+        fields={}
+        if part:
+            end+=part.end()
+            low,high=_ET_DAYPART_HOURS[part[1].casefold()]
+            fields=dict(time=low,time_end=high,time_approximate=True)
+        extra.append(DateSpan(text[match.start():end],match[0],"weekday",match.start(),end,"estonian-weekday",weekday=weekday,**fields))
     return extra
 
 
@@ -2348,6 +2385,7 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
     exact_candidates = _numeric_dates(text, language, digits)
     exact_candidates.extend(_shared_month_day_ranges(text, language, digits))
     exact_candidates.extend(_shared_roman_day_ranges(text, language, digits))
+    exact_candidates.extend(academic_years(text,language))
     if language == "et":
         # Keep tightly labelled archival patterns ahead of the more general
         # named-month grammar when both cover the same source span.
@@ -2356,6 +2394,7 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         exact_candidates.extend(_estonian_year_first_partial_dates(text, digits))
         exact_candidates.extend(_estonian_month_periods(text))
         exact_candidates.extend(_estonian_periods_with_shared_fields(text))
+        exact_candidates[:0]=estonian_periods(text,_ET_MONTH_FORMS)
         # A day/period with a source-backed year-first month cannot also
         # borrow the following endpoint's year through a month-first rule.
         year_first_month_end={s.start+m.end() for s in exact_candidates

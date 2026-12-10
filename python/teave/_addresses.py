@@ -66,6 +66,8 @@ _COUNTRY = re.compile(
 )
 _DATED_FIELD = re.compile(r"\b(?:1[789]|20)\d{2}\b|\d{1,2}[./]\d{1,2}[./]\d{2,4}")
 _PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t]*\r?\n(?:[ \t]*\r?\n)*")
+_INLINE_BUILDING = re.compile(r"[ \t]+(?P<number>[1-9]\d{0,2}[a-zA-Z]?(?:-\d{1,4})?)(?![\w/.:])"
+                              r"(?P<floor>[ \t]+[IVX]{1,5}(?=[ \t]+korrus\w*\b))?")
 
 
 def _locality(value: str) -> bool:
@@ -177,6 +179,35 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
         added.append(replace(witnessed[0] if witnessed else locality,start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",
                              canonical_text=canonical))
         consumed.update(id(item) for item in location_index.overlaps(start,end))
+
+    # Keep suffixless streets inside prose when the source explicitly states
+    # a floor, or two numbered streets/house numbers are being compared.
+    for row in places:
+        if id(row) in consumed:
+            continue
+        surface=text[row.start:row.end]
+        named=re.fullmatch(rf"(?P<street>{_NAME})(?:[ \t]+(?P<number>[1-9]\d{{0,2}}[a-zA-Z]?))?",surface)
+        if not named or not surface[0].isupper():
+            continue
+        if named['number']:
+            number,ending=named['number'],row.end
+            floor=re.match(r"[ \t]+[IVX]{1,5}(?=[ \t]+korrus\w*\b)",text[ending:ending+35])
+            end=ending+floor.end() if floor else ending
+        elif match:=_INLINE_BUILDING.match(text,row.end):
+            number,ending,end=match['number'],match.end('number'),match.end()
+            floor=match['floor']
+        else:
+            continue
+        left=text[max(0,row.start-40):row.start]
+        right=text[end:end+55]
+        pair=bool(re.match(rf"[ \t]+(?:ja|kuni)[ \t]+{_NAME}[ \t]+\d",right)
+                  or re.search(rf"{_NAME}[ \t]+\d{{1,3}}[a-z]?[ \t]+(?:ja|kuni)[ \t]+$",left,re.I)
+                     and re.match(r"[ \t]+vahel\b",right,re.I))
+        if not (floor or pair) or not permitted(row.start,end):
+            continue
+        added.append(replace(row,end=end,raw_label="ADDRESS_RECONSTRUCTION",
+                             canonical_text=f"{named['street']} {number}"))
+        consumed.update(id(item) for item in location_index.overlaps(row.start,end))
 
     for i, line in enumerate(lines):
         value = line[0]

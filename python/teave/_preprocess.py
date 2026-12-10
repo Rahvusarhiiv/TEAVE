@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from ._addresses import postal_line_break
+from ._roster import _ROW
 
 
 _PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
@@ -142,9 +143,10 @@ def _join_paragraph(value: str) -> tuple[str, int, int, int]:
         # paragraphs should not be re-scanned for every wrap.
         start = source.rfind("\n", max(0, match.start() - 176), match.start()) + 1
         end = source.find("\n", match.end(), match.end() + 176)
+        left=source[start:match.start()]
+        right=source[match.end():end if end >= 0 else match.end()+176]
         if (match.start() - start <= 175 and
-                postal_line_break(source[start:match.start()],
-                                  source[match.end():end if end >= 0 else match.end()+176])):
+                (postal_line_break(left,right) or _ROW.fullmatch(left) and _ROW.fullmatch(right))):
             return match.group(0)
         joined += 1
         return " "

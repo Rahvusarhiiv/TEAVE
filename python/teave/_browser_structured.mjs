@@ -133,11 +133,12 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     ['EUR',String.raw`EUR|€|euro(?:t|d|des|a|a?in|ni)?|eiro|евро`],
     ['GBP',String.raw`GBP|£|(?:Suurbritannia|Inglise)[ \t]+nael(?:it|a|u|tes)?|naelsterling(?:it|id|i|tes)?|(?:British[ \t]+pounds?|pounds?[ \t]+sterling)`],
     ['EEK',String.raw`EEK|Eesti[ \t]+kroon(?:i|ides|iga)?`],
+    ['SEK',String.raw`Rootsi[ \t]+kroon(?:i(?:ga|ni|des)?)?|SEK`],
     ['FIM',String.raw`FIM|Soome[ \t]+mark(?:a|ka|kaa)?`],
     ['RUBLE',String.raw`rubl(?:alise(?:st|le|ks|ga)?|alised|aline|alisi|a|ad|asid|ades|at|aa|i|u|is)|rupl(?:a|aa|an|ia)|rub(?:ļ|l)(?:i|u|os)|руб(?:\.|лей|ля|ль|лями|лях)?|r(?:ub|bl)\.?`],
     ['RUB',String.raw`RUB`],
     ['DOLLAR',String.raw`\$|dollar(?:it|id|i|ites|ist|iga|ile|a|ia|in|s)?|dolār(?:i|u|os|s)|доллар(?:ов|а|ы|у|ами)?`],
-    ['KROON',String.raw`kroon(?:i(?:ne|se|sed|des|ga)?)?|kron(?:a|or|er)|kruunu(?:a|n|ja|issa|lla|ksi)?|kr\.?`],
+    ['KROON',String.raw`kroon(?:i(?:ne|ni|st|se|sed|des|ga)?)?|kron(?:a|or|er)|kruunu(?:a|n|ja|issa|lla|ksi)?|kr\.?`],
     ['MARK',String.raw`(?:Suomen[ \t]+)?mar(?:g(?:ani|alise(?:st|le|ga|ks)?|alised|aline|ast|ale|aga|a)|k(?:kaan|kaa|koja|ka|an|a|i|ades)?)|m(?:rg|rk|k)\.?|мар(?:ка|ки|ок)`],
     ['FRF',String.raw`Prantsuse[ \t]+frank(?:i|e|ides|idega)?|FRF`],
     ['CHF',String.raw`Šveitsi[ \t]+frank(?:i|e|ides|idega)?|CHF`],
@@ -150,7 +151,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   ];
   const scales=[
     [1000000000,String.raw`miljard(?:it|i|ia|in|u)?|mld\.|миллиард(?:ов|а)?|billion`],
-    [1000000,String.raw`miljon(?:it|i|u)?|milj\.|miljoon(?:a|aa|an|ia)|миллион(?:ов|а)?|million`],
+    [1000000,String.raw`miljon(?:ini|it|i|u)?|milj\.|miljoon(?:a|aa|an|ia)|миллион(?:ов|а)?|million`],
     [1000,String.raw`tuhat(?:ta)?|tuhande(?:t)?|tūkstoš(?:i|u)?|тысяч(?:а|и)?|thousand`],
   ];
   const gap=String.raw`[ \t\u00a0\u202f]*(?:\r?\n[ \t\u00a0\u202f]*)?`;
@@ -194,7 +195,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     if(!value)return 1;
     return scaleMatchers.find(([,pattern])=>pattern.test(value))?.[0]??1;
   }
-  const estonianUnits={üks:1,ühe:1,kaks:2,kahe:2,kolm:3,kolme:3,neli:4,nelja:4,viis:5,viie:5,
+  const estonianUnits={üks:1,ühe:1,kaks:2,kahe:2,kaht:2,kolm:3,kolme:3,neli:4,nelja:4,viis:5,viie:5,
     kuus:6,kuue:6,seitse:7,seitsme:7,kaheksa:8,üheksa:9};
   const estonianBases=Object.keys(estonianUnits).sort((a,b)=>b.length-a.length).join('|');
   const numberWord=String.raw`(?:miljard(?:it|i)?|miljon(?:it|i)?|pool(?:e)?|tuh(?:at|ande)|sada|saja|küm(?:me|ne)|(?:${estonianBases})(?:teist(?:kümmend|kümne)?|kümmend|kümne|sada|saja|tuhat|tuhande)?)`;
@@ -203,6 +204,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const wordGap=String.raw`[ \t\u00a0]{0,8}(?:\r?\n[ \t\u00a0]{0,8})?`;
   const betweenWords=String.raw`${wordGap}(?:(?:-|${repeatSource})${wordGap})?`;
   const writtenMoney=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<head>(?:${historicWord})(?:${betweenWords}(?:${historicWord})){0,8})(?!\p{L})(?:${wordGap}(?<repeat>${repeatSource}))?${wordGap}(?<unit>kroon(?:i)?|mar(?:k|ga)|rubla|euro(?:t|ni)?)(?!\p{L})`,'giu');
+  const implicitMagnitude=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])(?<value>${number})[ \t]+(?<scale>miljon(?:ini|it|i)|miljard(?:ini|it|i)|milj\.)(?!\p{L})`,'giu');
   function writtenValue(value){
     const folded=value.toLowerCase().replace(/w/g,'v').replace(/vii+s/g,'viis').replace(new RegExp(repeatSource,'g'),'');
     const parts=folded.match(new RegExp(numberWord,'g'))||[];
@@ -343,6 +345,46 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       matches.push({start:match.index,end:match.index+match[0].length,kind:'MONEY',source:'local-money-pattern',
         validation:'listed-denominations',amount_kind:'denominations',currency:'MARK',currency_text:match.groups.currency,
         amounts:numbers.map(value=>value.replaceAll('.','')),number_texts:numbers,multipliers:numbers.map(()=>1)});
+    }
+    if(language==='et'){
+      const explicit=[...matches].filter(row=>row.validation==='explicit-currency');
+      const shared=(match,value,code,unit,mult=1)=>{
+        const amount=decimal(value);
+        if(amount!==null)matches.push({start:match.index,end:match.index+match[0].length,kind:'MONEY',
+          source:'local-money-pattern',validation:'shared-currency',currency:code,currency_text:unit,
+          amounts:[amount],multipliers:[mult],number_texts:[value]});
+      };
+      for(const row of explicit){
+        if(row.amounts.length!==1)continue;
+        const tail=shadow.text.slice(row.end,row.end+140);
+        for(const m of tail.matchAll(implicitMagnitude)){
+          if(!/^(?:[^.!?\n]{0,20},[^.!?\n]{0,85}|[ \t]*\))$/u.test(tail.slice(0,m.index))||
+             !/\b(?:millest|maksti|jõudis|laekus)\b/i.test(tail.slice(0,m.index)))continue;
+          if(!explicit.some(r=>r.start<row.end+m.index+m[0].length&&row.end+m.index<r.end))
+            shared({...m,index:row.end+m.index,0:m[0]},m.groups.value,row.currency,row.currency_text,multiplier(m.groups.scale));
+          break;
+        }
+        const start=Math.max(0,row.start-125),head=shadow.text.slice(start,row.start);
+        const rates=/(?<value>\d{1,5})(?<gap>[ \t]+ja[ \t]+(?:[\p{L}-]+[ \t]+)?|,[ \t]+(?:[\p{L}-]+[ \t]+){1,2}|-lt[ \t]+)$/iu.exec(head);
+        if(rates&&(rates.groups.gap.trim()==='-lt'||/\b(?:hind|maksis|kuupilet|toas)\b/i.test(head))){
+          let offset=start+rates.index;
+          shared({index:offset,0:rates.groups.value+(rates.groups.gap.trim()==='-lt'?'-lt':'')},rates.groups.value,row.currency,row.currency_text);
+          const previous=/(?<value>\d{1,5}),[ \t]+[\p{L}-]+[ \t]*$/iu.exec(shadow.text.slice(start,offset));
+          if(previous&&/\bmaksis\b/i.test(head))
+            shared({index:start+previous.index,0:previous.groups.value},previous.groups.value,row.currency,row.currency_text);
+        }
+      }
+      // Elliptical paired amounts with a shared currency after parentheses.
+      const pair=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])(?<a>${number})[ \t]+(?<scale>${scale})[ \t]*\([^\n()]{1,65}?[ \t]+(?<b>${number})[ \t]+\k<scale>\)[ \t]+(?<unit>${unit})(?!\p{L})`,'giu');
+      for(const m of shadow.text.matchAll(pair)){
+        const code=currencyMatchers.find(([,p])=>p.test(m.groups.unit))?.[0];
+        if(!code)continue;
+        const a=m.groups.a+' '+m.groups.scale,b=m.groups.b+' '+m.groups.scale;
+        const second=m[0].lastIndexOf(b);
+        if(second<=0)continue;
+        shared({index:m.index,0:a},m.groups.a,code,m.groups.unit,multiplier(m.groups.scale));
+        shared({index:m.index+second,0:b},m.groups.b,code,m.groups.unit,multiplier(m.groups.scale));
+      }
     }
     // Prefix/suffix grammars can overlap; one longest source occurrence wins.
     const accepted=[];

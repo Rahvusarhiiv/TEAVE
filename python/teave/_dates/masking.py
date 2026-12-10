@@ -33,6 +33,12 @@ def date_month_mask_ranges(item: DateSpan, language: str) -> tuple[tuple[int, in
     months = {int(match[1]) for value in values if value
               and (match := re.match(r'^(?:\d{4}-|--)(\d{2})', value))}
     ranges = [m.span() for m in _ET_WEEKDAY.finditer(item.text)] if language == "et" else []
+    if language == "et":
+        ranges.extend(m.span() for m in re.finditer(
+            r"\b(?:samal|täna|eile|üleeile|homme|ülehomme|keva\w*|sügis\w*|suve\w*|talv\w*|"
+            r"(?:vara)?hommik\w*|(?:hilis)?õhtu\w*|(?:keskpäev|pärastlõun|ennelõun)\w*|"
+            r"algu\w*|lõp\w*|keskpaig\w*|keskpäi\w*|esimese|teise|viimaseil|viimase)\b",
+            item.text,re.I))
     if not months:
         return tuple(ranges)
     if language == 'et' and '\n' in item.text:

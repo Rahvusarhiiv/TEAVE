@@ -36,22 +36,29 @@ def relative_days(text: str, language: str, dates: list[DateSpan],
             continue
     anchors.sort()
     ends = [end for end,_ in anchors]
-    if not ends and reference is None:
-        return []
     occupied = SpanIndex(dates)
     results = []
     for match in pattern.finditer(text):
         if occupied.any_overlap(*match.span()):
             continue
         index = bisect_right(ends, match.start()) - 1
-        anchor = anchors[index][1] if index >= 0 else reference
+        nearby=(index>=0 and match.start()-ends[index]<=200 and
+                not re.search(r"\n[\r \t]*\n",text[ends[index]:match.start()]))
+        # An editorial aside is relative to the writer, not a narrated event.
+        aside=(language=="et" and match[0].casefold()=="täna" and
+               (re.search(r"\bnagu[ \t]+$",text[max(0,match.start()-16):match.start()],re.I)
+                or re.match(r"[ \t]+teame\b",text[match.end():match.end()+18],re.I)))
+        anchor = anchors[index][1] if nearby and not aside else reference if not aside else None
         if anchor is None:
+            if aside or ends:
+                results.append(DateSpan(match[0],match[0],"year",match.start(),match.end(),"relative-unresolved",
+                                        temporal_note="Relative expression; the document date is not known."))
             continue
         try:
             value = anchor + timedelta(days=_DAY_WORDS[language][match[0].casefold()])
         except OverflowError:
             continue
-        note = f"Relative date resolved from {'the preceding explicit date' if index >= 0 else 'the supplied reference date'} ({anchor.isoformat()})."
+        note = f"Relative date resolved from {'the preceding explicit date' if nearby else 'the supplied reference date'} ({anchor.isoformat()})."
         # A nearby Estonian clock may follow prose; keep that prose out of the
         # date highlight. Stop at a new sentence, paragraph, or explicit date.
         clock = None

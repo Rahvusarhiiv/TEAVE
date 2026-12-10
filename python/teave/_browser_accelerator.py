@@ -43,7 +43,7 @@ class Accelerator:
 
 async def browser_accelerator(length: int) -> Accelerator | None:
     global _instance, _unavailable
-    if sys.platform != "emscripten" or _unavailable or length < _MIN_CHARS:
+    if sys.platform != "emscripten" or _unavailable or not _MIN_CHARS <= length <= _MAX_UTF8_BYTES:
         return None
     if _instance is None:
         try:

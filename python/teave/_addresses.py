@@ -13,7 +13,7 @@ _ENGLISH_STREET_WORD = rf"(?:{_NAME}|\d{{1,5}}(?:st|nd|rd|th))"
 _NUMBER = r"[0-9]{1,6}(?:[ ]?[A-Za-z](?!\w))?(?:[ \t]*[-–][ \t]*[0-9]{1,5}[A-Za-z]?)?"
 _STREET_ENDING = (
     r"(?:gatan|gat\.|g\.|vägen|torget|allee|str\.?|straße|strasse|st\.|ave\.|avenue|street|rd\.|road"
-    r"|esplanaden|tn\.?|tänav|tee|plats|pst\.?|katu|tie|iel[āa]|улица|ул\.)"
+    r"|esplanaden|tn\.?|tänav|tee|mnt\.?|maantee|plats|pst\.?|katu|tie|iel[āa]|улица|ул\.)"
 )
 _BOX = r"(?:P\.?[ \t]*O\.?[ \t]*BOX|Post[ \t]*Office[ \t]*Box|Box)[ \t]+[0-9]{1,6}(?:-?[A-Za-z](?!\w))?"
 _UNIT = r"(?:[.]?[ \t]+(?:[A-Z][ \t]+)?(?:[IVX]{1,5}|[0-9]{1,2}\.[IVX]{1,5})(?!\w)|\.[a-z]\.(?!\w))?"
@@ -53,7 +53,7 @@ _LATVIAN_NUMBERED_STREET = re.compile(
     re.I,
 )
 _ESTONIAN_NUMBERED_STREET = re.compile(
-    rf"(?<!\w)(?P<name>{_NAME})[ \t]+(?:uul\.?|uulitsa(?:l)?)[ \t]+"
+    rf"(?<!\w)(?P<name>{_NAME})[ \t]+(?P<kind>uul\.?|uulitsa(?:l)?|tn\.?|tänav|t\.|tee)[ \t]+"
     r"(?:№|N(?:o|r)?\.?)[ \t]*(?P<number>\d{1,5}[a-z]?(?:-\d{1,5}[a-z]?)?)(?!\w)",
     re.I,
 )
@@ -161,20 +161,20 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
     for match in _ESTONIAN_NUMBERED_STREET.finditer(text):
         start,end=match.span()
         witnessed=location_index.overlaps(*match.span("name"))
-        if not witnessed:
-            continue
         nearby=location_index.overlaps(max(0,start-48),start)
         locality=next((item for item in reversed(nearby)
                        if item.end<=start and _locality(text[item.start:item.end])
-                       and re.fullmatch(r"(?:[ \t]*,[ \t]*|[ \t]+)",text[item.end:start])),None)
+                       and re.fullmatch(r"(?:(?:[ \t]+(?:ale[wv]is|alevikus|linnas|vallas))?[ \t]*,[ \t]*|[ \t]+)",text[item.end:start],re.I)),None)
+        if not witnessed and not locality:
+            continue
         if locality:
             start=locality.start
         if not permitted(start,end):
             continue
-        canonical=f'{match["name"]} tänav {match["number"]}'
+        canonical=f'{match["name"]} {"tee" if match["kind"].casefold() in {"t.","tee"} else "tänav"} {match["number"]}'
         if locality:
             canonical+=f', {text[locality.start:locality.end]}'
-        added.append(replace(witnessed[0],start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",
+        added.append(replace(witnessed[0] if witnessed else locality,start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",
                              canonical_text=canonical))
         consumed.update(id(item) for item in location_index.overlaps(start,end))
 
@@ -206,7 +206,11 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
         district = bare and i+1 < len(lines) and adjacent(line,lines[i+1]) and (
             location_index.any_overlap(*line.span()) and location_index.any_overlap(*lines[i+1].span())
             and lines[i+1][0].lstrip().casefold().startswith(value[a:b].split()[0].casefold()+"-"))
-        if bare and not (tail and location_index.any_overlap(line.start()+b,line.end())
+        bare_members=location_index.overlaps(line.start()+a,line.start()+b) if bare else ()
+        whole_short_address=bool(bare and not before and not tail and re.fullmatch(rf"{_NAME}[ \t]+\d{{1,3}}[A-Z]?",value[a:b])
+                                 and any(e.start==line.start()+a and re.fullmatch(_NAME,text[e.start:e.end])
+                                         and text[e.start:e.end][:1].isupper() for e in bare_members))
+        if bare and not (whole_short_address or tail and location_index.any_overlap(line.start()+b,line.end())
                          or previous_local and _COUNTRY.search(previous[0]) or district):
             continue
         if site and (not location_index.any_overlap(*line.span()) or not _locality(value[site.end():])):
@@ -266,7 +270,7 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
                                     value[a:b], re.I)
             if explicit:
                 street_name = tuple(line.start()+a+offset for offset in explicit.span('name'))
-        complete_street=match and not match["ocr"] and not re.fullmatch(_BOX,match[0],re.I)
+        complete_street=whole_short_address or match and not match["ocr"] and not re.fullmatch(_BOX,match[0],re.I)
         if not members or (len(parts)<2 and not complete_street) or not permitted(left,right,street_name=street_name):
             continue
         # A city can be repeated on adjacent lines. Keep both in the

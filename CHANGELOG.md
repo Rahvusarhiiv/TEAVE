@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.6
+
+- Index explicit numeric year anchors without altering month-led and quoted
+  archival date grammars. Expand Estonian partial dates, shared years,
+  inflected months and intervals.
+- Recognise ISBN-10 and ISBN-13 using checksums, and detect Estonian service
+  phone numbers when phone context is present.
+- Recognise written Estonian amounts and ranges in millions or billions,
+  normalise numbered street addresses, and link witnessed organisation initials.
+- Keep name recognition on the prose between the endpoints of a recognised
+  duration; only the witnessed endpoint ranges mask model spans.
+- Report address combining only when a reconstruction actually replaced or
+  extended a recognised span, so hosts can tell whether postal joins ran.
+- Check the browser accelerator input against its UTF-8 byte budget.
+- Move the browser date-extraction progress cue to its real position after
+  inference and add a closing identifier-scan cue.
+
 ## 0.2.5
 
 - Read historical Finnish abbreviated month, day and year forms and Estonian

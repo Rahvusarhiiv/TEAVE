@@ -7,6 +7,7 @@ from typing import Sequence
 import phonenumbers
 
 from ._dates.span_index import SpanIndex
+from ._isbn import isbn_matches
 from ._language import Language, resolve_language
 try:
     from ._native import Scanner
@@ -48,7 +49,9 @@ def default_workers() -> int:
 
 
 def _result(text: str, language: Language, raw: list[_NativeRow]) -> tuple[PIISpan, ...]:
-    spans = [PIISpan(*row) for row in raw]
+    books = [PIISpan(*row) for row in isbn_matches(text)]
+    book_index = SpanIndex(books)
+    spans = [*books, *(PIISpan(*row) for row in raw if not book_index.any_overlap(row[0], row[1]))]
     occupied = SpanIndex(spans)
     for phone in phonenumbers.PhoneNumberMatcher(text, _REGIONS[language], leniency=phonenumbers.Leniency.VALID):
         if not occupied.any_overlap(phone.start, phone.end):
@@ -58,6 +61,11 @@ def _result(text: str, language: Language, raw: list[_NativeRow]) -> tuple[PIISp
         start, end = match.span("number")
         if not occupied.any_overlap(start, end):
             spans.append(PIISpan(start, end, "PHONE_NUMBER", "labelled-local-exchange"))
+    if language == "et":
+        for match in re.finditer(r"(?i)\b[\w-]*telefon(?:il|inumber)?[ \t:]+(1220|11[ \t]*6[ \t]*111)(?!\d)",text):
+            start,end=match.span(1)
+            if not occupied.any_overlap(start,end):
+                spans.append(PIISpan(start,end,"PHONE_NUMBER","labelled-short-service"))
     return tuple(sorted(spans, key=lambda span: (span.start, span.end, span.label)))
 
 

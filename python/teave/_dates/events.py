@@ -26,7 +26,7 @@ BIRTH_CERTIFICATES = {
 
 
 _DOCUMENT_DATE_EVENTS = (
-    ("Birth", "🎂", re.compile(r"\b(?:loodi|asutatud|asutati|asutamine|moodustati)\b", re.I)),
+    ("Organisation founded", "🏛️", re.compile(r"\b(?:loodi|asutatud|asutati|asutamine|moodustati)\b", re.I)),
     ("Photo", "📷", re.compile(r"\b(?:foto|fotol|fotod|pildistatud)\b", re.I)),
     ("Transaction", "💱", re.compile(r"\b(?:ostu\w*|ostis|osteti|müüma|müüs|müüdi|tasus)\b", re.I)),
     ("Construction", "🏗️", re.compile(r"\b(?:ehitada|ehitati|ehitami\w*)\b", re.I)),

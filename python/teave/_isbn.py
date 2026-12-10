@@ -3,6 +3,11 @@ from dataclasses import dataclass
 from xml.etree import ElementTree
 
 ISBN_RANGE_URL = "https://www.isbn-international.org/export_rangemessage.xml"
+# Stable agency identifiers for the three archival regions supported by the
+# app. Unknown registrations still use the caller's official range message.
+_REGISTRATION_AGENCIES = {"978-9916":"Estonia","978-9985":"Estonia",
+                          "978-9934":"Latvia","978-9984":"Latvia",
+                          "978-951":"Finland","978-952":"Finland"}
 
 ISBN = re.compile(
     r"(?<!\w)(?:(?P<label>ISBN(?:[- ](?:10|13))?)[ \t]*:?[ \t]*)?"
@@ -38,7 +43,17 @@ def isbn13(value: str) -> str | None:
     return None
 
 
-def decode_isbn(value: str, range_message: str | bytes) -> ISBNParts | None:
+def isbn_registration_group(value: str) -> tuple[str,str] | None:
+    """Return a known local registration group and its agency, not book language."""
+    number=isbn13(value)
+    if number:
+        for key,agency in _REGISTRATION_AGENCIES.items():
+            if number.startswith(key.replace('-','')):
+                return key,agency
+    return None
+
+
+def decode_isbn(value: str, range_message: str | bytes | None = None) -> ISBNParts | None:
     """Decode with a caller-provided International ISBN Agency Range Message.
 
     No registry or network is consulted. Group names are the agency's labels,
@@ -46,7 +61,14 @@ def decode_isbn(value: str, range_message: str | bytes) -> ISBNParts | None:
     catalogue facts, not values directly recoverable from the digits.
     """
     number = isbn13(value)
-    if not number or len(range_message) > 2_000_000 or re.search(
+    if not number:
+        return None
+    if range_message is None:
+        if known:=isbn_registration_group(number):
+            prefix,group=known[0].split('-')
+            return ISBNParts(number,prefix,group,known[1],'','',number[-1])
+        return None
+    if len(range_message) > 2_000_000 or re.search(
             br"<!ENTITY\b", range_message.encode() if isinstance(range_message,str) else range_message, re.I):
         return None
     try:

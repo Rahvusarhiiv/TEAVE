@@ -1,6 +1,6 @@
-"""Print the pinned CLDR Estonian territory data for review before packaging.
+"""Print the pinned CLDR territory data for review before packaging.
 
-Run `python tools/refresh_country_names.py > python/teave/_country_names_et.tsv`
+Run `python tools/refresh_country_names.py > python/teave/_country_names.tsv`
 at maintenance time only. TEAVE never downloads this data at runtime.
 """
 
@@ -11,7 +11,8 @@ from urllib.request import urlopen
 
 VERSION = "48.0.0"
 CLDR_JSON = f"https://raw.githubusercontent.com/unicode-org/cldr-json/{VERSION}"
-NAMES_URL = f"{CLDR_JSON}/cldr-json/cldr-localenames-full/main/et/territories.json"
+LOCALES = ("et", "fi", "lv", "ru")
+NAMES_URL = f"{CLDR_JSON}/cldr-json/cldr-localenames-full/main/{{locale}}/territories.json"
 REGIONS_URL = "https://raw.githubusercontent.com/unicode-org/cldr/release-48/common/validity/region.xml"
 LICENSE_URL = f"{CLDR_JSON}/LICENSE"
 
@@ -38,19 +39,25 @@ def regular_regions(xml: str) -> set[str]:
 
 
 def main() -> None:
-    names = json.loads(read(NAMES_URL))["main"]["et"]["localeDisplayNames"]["territories"]
     codes = regular_regions(read(REGIONS_URL))
-    if len(codes) < 240 or not codes <= names.keys():
-        raise ValueError("Missing names for regular CLDR regions")
+    if len(codes) < 240:
+        raise ValueError("Missing regular CLDR regions")
+    translations = {}
+    for locale in LOCALES:
+        names = json.loads(read(NAMES_URL.format(locale=locale)))["main"][locale]["localeDisplayNames"]["territories"]
+        if not codes <= names.keys():
+            raise ValueError(f"Missing territory names for {locale}")
+        translations[locale] = names
     print(f"# Generated from Unicode CLDR {VERSION}; do not edit by hand.")
     print(f"# Names: {NAMES_URL}\n# Region codes: {REGIONS_URL}\n# Licence: {LICENSE_URL}")
     for line in read(LICENSE_URL).strip().splitlines():
         print(f"# {line}" if line else "#")
+    print("\t".join(("code", *LOCALES)))
     for code in sorted(codes):
-        label = names[code]
-        if not label or any(char in label for char in "\t\r\n"):
+        labels = [translations[locale][code] for locale in LOCALES]
+        if any(not label or any(char in label for char in "\t\r\n") for label in labels):
             raise ValueError(f"Invalid CLDR territory name for {code}")
-        print(f"{code}\t{label}")
+        print("\t".join((code, *labels)))
 
 
 if __name__ == "__main__":

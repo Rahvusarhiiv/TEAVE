@@ -34,6 +34,16 @@ def estonian_periods(text, month_forms):
         return next(n for n,pattern in month_forms if pattern.fullmatch(word))
     def span(m, start, end=None, precision='month', note='', pattern='estonian-bounded-period'):
         return DateSpan(m[0],start,precision,*m.span(),pattern,range_end=end,temporal_note=note)
+    for m in re.finditer(r"(?<!\w)(?P<c>1\d|20|21)\.[ \t]+sajandi[ \t]+(?P<d>[1-9]0)[-–]?nda(?:il|tel|te)[ \t]+aasta(?:il|tel|te)\b",text,re.I):
+        start=(int(m["c"])-1)*100+int(m["d"])
+        yield span(m,str(start),str(start+9),"year")
+    for m in re.finditer(rf"(?<![\w/])(?P<da>\d{{1,2}})\.(?P<ma>\d{{1,2}})\.[ \t]*[–—-][ \t]*(?P<db>\d{{1,2}})\.(?P<mb>\d{{1,2}})\.[ \t]*(?P<y>{_Y})\.?(?!\w)",text):
+        try:
+            year=int(m['y'])
+            a=date(year,int(m['ma']),int(m['da']))
+            b=date(year,int(m['mb']),int(m['db']))
+        except ValueError:continue
+        if a<=b:yield span(m,a.isoformat(),b.isoformat(),"day")
     for m in re.finditer(rf"(?<!\w)(?P<y>{_Y})\.?[ \t]+(?P<s>{_SEASON})(?!\w)",text,re.I):
         start,end={"kev":(3,5),"süg":(9,11),"suv":(6,8),"tal":(12,2)}[m["s"][:3].lower()]
         if m["s"].casefold().endswith("semestril"):

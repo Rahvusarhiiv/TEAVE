@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.8
+
+- Identify supported ISBN registration agencies without a range file.
+- Recognise numeric dates with a shared year and decades expressed within a
+  named century. Require separators in Estonian BCE abbreviations to avoid
+  reading OCR line numbers beside ordinary words as dates.
+- Normalize country names and supported case forms in Estonian, Finnish, Latvian,
+  and Russian against bundled Unicode CLDR territory names.
+
 ## 0.2.7
 
 - Parse Estonian half-years, early and late months, seasons, semesters,

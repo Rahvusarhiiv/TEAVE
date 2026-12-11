@@ -1,0 +1,303 @@
+# Generated from Unicode CLDR 48.0.0; do not edit by hand.
+# Names: https://raw.githubusercontent.com/unicode-org/cldr-json/48.0.0/cldr-json/cldr-localenames-full/main/{locale}/territories.json
+# Region codes: https://raw.githubusercontent.com/unicode-org/cldr/release-48/common/validity/region.xml
+# Licence: https://raw.githubusercontent.com/unicode-org/cldr-json/48.0.0/LICENSE
+# UNICODE LICENSE V3
+#
+# COPYRIGHT AND PERMISSION NOTICE
+#
+# Copyright © 2015-2024 Unicode, Inc.
+#
+# NOTICE TO USER: Carefully read the following legal agreement. BY
+# DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+# SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+# TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+# DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+#
+# Permission is hereby granted, free of charge, to any person obtaining a
+# copy of data files and any associated documentation (the "Data Files") or
+# software and any associated documentation (the "Software") to deal in the
+# Data Files or Software without restriction, including without limitation
+# the rights to use, copy, modify, merge, publish, distribute, and/or sell
+# copies of the Data Files or Software, and to permit persons to whom the
+# Data Files or Software are furnished to do so, provided that either (a)
+# this copyright and permission notice appear with all copies of the Data
+# Files or Software, or (b) this copyright and permission notice appear in
+# associated Documentation.
+#
+# THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+# KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+# MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+# THIRD PARTY RIGHTS.
+#
+# IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+# BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+# OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+# WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+# ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+# FILES OR SOFTWARE.
+#
+# Except as contained in this notice, the name of a copyright holder shall
+# not be used in advertising or otherwise to promote the sale, use or other
+# dealings in these Data Files or Software without prior written
+# authorization of the copyright holder.
+#
+# SPDX-License-Identifier: Unicode-3.0
+code	et	fi	lv	ru
+AC	Ascensioni saar	Ascension-saari	Debesbraukšanas sala	о-в Вознесения
+AD	Andorra	Andorra	Andora	Андорра
+AE	Araabia Ühendemiraadid	Arabiemiirikunnat	Apvienotie Arābu Emirāti	ОАЭ
+AF	Afganistan	Afganistan	Afganistāna	Афганистан
+AG	Antigua ja Barbuda	Antigua ja Barbuda	Antigva un Barbuda	Антигуа и Барбуда
+AI	Anguilla	Anguilla	Angilja	Ангилья
+AL	Albaania	Albania	Albānija	Албания
+AM	Armeenia	Armenia	Armēnija	Армения
+AO	Angola	Angola	Angola	Ангола
+AQ	Antarktika	Antarktis	Antarktika	Антарктида
+AR	Argentina	Argentiina	Argentīna	Аргентина
+AS	Ameerika Samoa	Amerikan Samoa	ASV Samoa	Американское Самоа
+AT	Austria	Itävalta	Austrija	Австрия
+AU	Austraalia	Australia	Austrālija	Австралия
+AW	Aruba	Aruba	Aruba	Аруба
+AX	Ahvenamaa	Ahvenanmaa	Olandes salas	Аландские о-ва
+AZ	Aserbaidžaan	Azerbaidžan	Azerbaidžāna	Азербайджан
+BA	Bosnia ja Hertsegoviina	Bosnia ja Hertsegovina	Bosnija un Hercegovina	Босния и Герцеговина
+BB	Barbados	Barbados	Barbadosa	Барбадос
+BD	Bangladesh	Bangladesh	Bangladeša	Бангладеш
+BE	Belgia	Belgia	Beļģija	Бельгия
+BF	Burkina Faso	Burkina Faso	Burkinafaso	Буркина-Фасо
+BG	Bulgaaria	Bulgaria	Bulgārija	Болгария
+BH	Bahrein	Bahrain	Bahreina	Бахрейн
+BI	Burundi	Burundi	Burundija	Бурунди
+BJ	Benin	Benin	Benina	Бенин
+BL	Saint-Barthélemy	Saint-Barthélemy	Senbartelmī	Сен-Бартелеми
+BM	Bermuda	Bermuda	Bermudu salas	Бермудские о-ва
+BN	Brunei	Brunei	Bruneja	Бруней
+BO	Boliivia	Bolivia	Bolīvija	Боливия
+BQ	Kariibi Madalmaad	Karibian Alankomaat	Nīderlandes Karību salas	Бонэйр, Синт-Эстатиус и Саба
+BR	Brasiilia	Brasilia	Brazīlija	Бразилия
+BS	Bahama	Bahama	Bahamu salas	Багамы
+BT	Bhutan	Bhutan	Butāna	Бутан
+BV	Bouvet’ saar	Bouvet’nsaari	Buvē sala	о-в Буве
+BW	Botswana	Botswana	Botsvāna	Ботсвана
+BY	Valgevene	Valko-Venäjä	Baltkrievija	Беларусь
+BZ	Belize	Belize	Beliza	Белиз
+CA	Kanada	Kanada	Kanāda	Канада
+CC	Kookossaared	Kookossaaret (Keelingsaaret)	Kokosu (Kīlinga) salas	Кокосовые о-ва
+CD	Kongo DV	Kongon demokraattinen tasavalta	Kongo (Kinšasa)	Конго - Киншаса
+CF	Kesk-Aafrika Vabariik	Keski-Afrikan tasavalta	Centrālāfrikas Republika	Центрально-Африканская Республика
+CG	Kongo Vabariik	Kongon tasavalta	Kongo (Brazavila)	Конго - Браззавиль
+CH	Šveits	Sveitsi	Šveice	Швейцария
+CI	Elevandiluurannik	Norsunluurannikko	Kotdivuāra	Кот-д’Ивуар
+CK	Cooki saared	Cookinsaaret	Kuka salas	о-ва Кука
+CL	Tšiili	Chile	Čīle	Чили
+CM	Kamerun	Kamerun	Kamerūna	Камерун
+CN	Hiina	Kiina	Ķīna	Китай
+CO	Colombia	Kolumbia	Kolumbija	Колумбия
+CP	Clippertoni saar	Clippertoninsaari	Klipertona sala	о-в Клиппертон
+CQ	Sark	Sark	Sarka	Сарк
+CR	Costa Rica	Costa Rica	Kostarika	Коста-Рика
+CU	Kuuba	Kuuba	Kuba	Куба
+CV	Roheneemesaared	Kap Verde	Kaboverde	Кабо-Верде
+CW	Curaçao	Curaçao	Kirasao	Кюрасао
+CX	Jõulusaar	Joulusaari	Ziemsvētku sala	о-в Рождества
+CY	Küpros	Kypros	Kipra	Кипр
+CZ	Tšehhi	Tšekki	Čehija	Чехия
+DE	Saksamaa	Saksa	Vācija	Германия
+DG	Diego Garcia	Diego Garcia	Djego Garsijas atols	Диего-Гарсия
+DJ	Djibouti	Djibouti	Džibutija	Джибути
+DK	Taani	Tanska	Dānija	Дания
+DM	Dominica	Dominica	Dominika	Доминика
+DO	Dominikaani Vabariik	Dominikaaninen tasavalta	Dominikāna	Доминиканская Республика
+DZ	Alžeeria	Algeria	Alžīrija	Алжир
+EA	Ceuta ja Melilla	Ceuta ja Melilla	Seūta un Melilja	Сеута и Мелилья
+EC	Ecuador	Ecuador	Ekvadora	Эквадор
+EE	Eesti	Viro	Igaunija	Эстония
+EG	Egiptus	Egypti	Ēģipte	Египет
+EH	Lääne-Sahara	Länsi-Sahara	Rietumsahāra	Западная Сахара
+ER	Eritrea	Eritrea	Eritreja	Эритрея
+ES	Hispaania	Espanja	Spānija	Испания
+ET	Etioopia	Etiopia	Etiopija	Эфиопия
+FI	Soome	Suomi	Somija	Финляндия
+FJ	Fidži	Fidži	Fidži	Фиджи
+FK	Falklandi saared	Falklandinsaaret	Folklenda salas	Фолклендские о-ва
+FM	Mikroneesia	Mikronesia	Mikronēzija	Федеративные Штаты Микронезии
+FO	Fääri saared	Färsaaret	Fēru salas	Фарерские о-ва
+FR	Prantsusmaa	Ranska	Francija	Франция
+GA	Gabon	Gabon	Gabona	Габон
+GB	Ühendkuningriik	Iso-Britannia	Apvienotā Karaliste	Великобритания
+GD	Grenada	Grenada	Grenāda	Гренада
+GE	Gruusia	Georgia	Gruzija	Грузия
+GF	Prantsuse Guajaana	Ranskan Guayana	Francijas Gviāna	Французская Гвиана
+GG	Guernsey	Guernsey	Gērnsija	Гернси
+GH	Ghana	Ghana	Gana	Гана
+GI	Gibraltar	Gibraltar	Gibraltārs	Гибралтар
+GL	Gröönimaa	Grönlanti	Grenlande	Гренландия
+GM	Gambia	Gambia	Gambija	Гамбия
+GN	Guinea	Guinea	Gvineja	Гвинея
+GP	Guadeloupe	Guadeloupe	Gvadelupa	Гваделупа
+GQ	Ekvatoriaal-Guinea	Päiväntasaajan Guinea	Ekvatoriālā Gvineja	Экваториальная Гвинея
+GR	Kreeka	Kreikka	Grieķija	Греция
+GS	Lõuna-Georgia ja Lõuna-Sandwichi saared	Etelä-Georgia ja Eteläiset Sandwichinsaaret	Dienviddžordžija un Dienvidsendviču salas	Южная Георгия и Южные Сандвичевы о-ва
+GT	Guatemala	Guatemala	Gvatemala	Гватемала
+GU	Guam	Guam	Guama	Гуам
+GW	Guinea-Bissau	Guinea-Bissau	Gvineja-Bisava	Гвинея-Бисау
+GY	Guyana	Guyana	Gajāna	Гайана
+HK	Hongkongi erihalduspiirkond	Hongkong – Kiinan erityishallintoalue	Ķīnas īpašās pārvaldes apgabals Honkonga	Гонконг (САР)
+HM	Heardi ja McDonaldi saared	Heard ja McDonaldinsaaret	Hērda sala un Makdonalda salas	о-ва Херд и Макдональд
+HN	Honduras	Honduras	Hondurasa	Гондурас
+HR	Horvaatia	Kroatia	Horvātija	Хорватия
+HT	Haiti	Haiti	Haiti	Гаити
+HU	Ungari	Unkari	Ungārija	Венгрия
+IC	Kanaari saared	Kanariansaaret	Kanāriju salas	Канарские о-ва
+ID	Indoneesia	Indonesia	Indonēzija	Индонезия
+IE	Iirimaa	Irlanti	Īrija	Ирландия
+IL	Iisrael	Israel	Izraēla	Израиль
+IM	Mani saar	Mansaari	Menas sala	о-в Мэн
+IN	India	Intia	Indija	Индия
+IO	Briti India ookeani ala	Brittiläinen Intian valtameren alue	Indijas okeāna Britu teritorija	Британская территория в Индийском океане
+IQ	Iraak	Irak	Irāka	Ирак
+IR	Iraan	Iran	Irāna	Иран
+IS	Island	Islanti	Islande	Исландия
+IT	Itaalia	Italia	Itālija	Италия
+JE	Jersey	Jersey	Džērsija	Джерси
+JM	Jamaica	Jamaika	Jamaika	Ямайка
+JO	Jordaania	Jordania	Jordānija	Иордания
+JP	Jaapan	Japani	Japāna	Япония
+KE	Keenia	Kenia	Kenija	Кения
+KG	Kõrgõzstan	Kirgisia	Kirgizstāna	Киргизия
+KH	Kambodža	Kambodža	Kambodža	Камбоджа
+KI	Kiribati	Kiribati	Kiribati	Кирибати
+KM	Komoorid	Komorit	Komoru salas	Коморы
+KN	Saint Kitts ja Nevis	Saint Kitts ja Nevis	Sentkitsa un Nevisa	Сент-Китс и Невис
+KP	Põhja-Korea	Pohjois-Korea	Ziemeļkoreja	КНДР
+KR	Lõuna-Korea	Etelä-Korea	Dienvidkoreja	Республика Корея
+KW	Kuveit	Kuwait	Kuveita	Кувейт
+KY	Kaimanisaared	Caymansaaret	Kaimanu salas	о-ва Кайман
+KZ	Kasahstan	Kazakstan	Kazahstāna	Казахстан
+LA	Laos	Laos	Laosa	Лаос
+LB	Liibanon	Libanon	Libāna	Ливан
+LC	Saint Lucia	Saint Lucia	Sentlūsija	Сент-Люсия
+LI	Liechtenstein	Liechtenstein	Lihtenšteina	Лихтенштейн
+LK	Sri Lanka	Sri Lanka	Šrilanka	Шри-Ланка
+LR	Libeeria	Liberia	Libērija	Либерия
+LS	Lesotho	Lesotho	Lesoto	Лесото
+LT	Leedu	Liettua	Lietuva	Литва
+LU	Luksemburg	Luxemburg	Luksemburga	Люксембург
+LV	Läti	Latvia	Latvija	Латвия
+LY	Liibüa	Libya	Lībija	Ливия
+MA	Maroko	Marokko	Maroka	Марокко
+MC	Monaco	Monaco	Monako	Монако
+MD	Moldova	Moldova	Moldova	Молдова
+ME	Montenegro	Montenegro	Melnkalne	Черногория
+MF	Saint-Martin	Saint-Martin	Senmartēna	Сен-Мартен
+MG	Madagaskar	Madagaskar	Madagaskara	Мадагаскар
+MH	Marshalli Saared	Marshallinsaaret	Māršala salas	Маршалловы о-ва
+MK	Põhja-Makedoonia	Pohjois-Makedonia	Ziemeļmaķedonija	Северная Македония
+ML	Mali	Mali	Mali	Мали
+MM	Myanmar (Birma)	Myanmar (Burma)	Mjanma (Birma)	Мьянма (Бирма)
+MN	Mongoolia	Mongolia	Mongolija	Монголия
+MO	Macau erihalduspiirkond	Macao – Kiinan erityishallintoalue	ĶTR īpašais administratīvais reģions Makao	Макао (САР)
+MP	Põhja-Mariaanid	Pohjois-Mariaanit	Ziemeļu Marianas salas	Северные Марианские о-ва
+MQ	Martinique	Martinique	Martinika	Мартиника
+MR	Mauritaania	Mauritania	Mauritānija	Мавритания
+MS	Montserrat	Montserrat	Montserrata	Монтсеррат
+MT	Malta	Malta	Malta	Мальта
+MU	Mauritius	Mauritius	Maurīcija	Маврикий
+MV	Maldiivid	Malediivit	Maldīvija	Мальдивы
+MW	Malawi	Malawi	Malāvija	Малави
+MX	Mehhiko	Meksiko	Meksika	Мексика
+MY	Malaisia	Malesia	Malaizija	Малайзия
+MZ	Mosambiik	Mosambik	Mozambika	Мозамбик
+NA	Namiibia	Namibia	Namībija	Намибия
+NC	Uus-Kaledoonia	Uusi-Kaledonia	Jaunkaledonija	Новая Каледония
+NE	Niger	Niger	Nigēra	Нигер
+NF	Norfolk	Norfolkinsaari	Norfolkas sala	о-в Норфолк
+NG	Nigeeria	Nigeria	Nigērija	Нигерия
+NI	Nicaragua	Nicaragua	Nikaragva	Никарагуа
+NL	Holland	Alankomaat	Nīderlande	Нидерланды
+NO	Norra	Norja	Norvēģija	Норвегия
+NP	Nepal	Nepal	Nepāla	Непал
+NR	Nauru	Nauru	Nauru	Науру
+NU	Niue	Niue	Niue	Ниуэ
+NZ	Uus-Meremaa	Uusi-Seelanti	Jaunzēlande	Новая Зеландия
+OM	Omaan	Oman	Omāna	Оман
+PA	Panama	Panama	Panama	Панама
+PE	Peruu	Peru	Peru	Перу
+PF	Prantsuse Polüneesia	Ranskan Polynesia	Francijas Polinēzija	Французская Полинезия
+PG	Paapua Uus-Guinea	Papua-Uusi-Guinea	Papua-Jaungvineja	Папуа — Новая Гвинея
+PH	Filipiinid	Filippiinit	Filipīnas	Филиппины
+PK	Pakistan	Pakistan	Pakistāna	Пакистан
+PL	Poola	Puola	Polija	Польша
+PM	Saint-Pierre ja Miquelon	Saint-Pierre ja Miquelon	Senpjēra un Mikelona	Сен-Пьер и Микелон
+PN	Pitcairni saared	Pitcairn	Pitkērnas salas	о-ва Питкэрн
+PR	Puerto Rico	Puerto Rico	Puertoriko	Пуэрто-Рико
+PS	Palestiina alad	Palestiinalaisalue	Palestīnas teritorijas	Палестинские территории
+PT	Portugal	Portugali	Portugāle	Португалия
+PW	Belau	Palau	Palau	Палау
+PY	Paraguay	Paraguay	Paragvaja	Парагвай
+QA	Katar	Qatar	Katara	Катар
+RE	Réunion	Réunion	Reinjona	Реюньон
+RO	Rumeenia	Romania	Rumānija	Румыния
+RS	Serbia	Serbia	Serbija	Сербия
+RU	Venemaa	Venäjä	Krievija	Россия
+RW	Rwanda	Ruanda	Ruanda	Руанда
+SA	Saudi Araabia	Saudi-Arabia	Saūda Arābija	Саудовская Аравия
+SB	Saalomoni Saared	Salomonsaaret	Zālamana salas	Соломоновы о-ва
+SC	Seišellid	Seychellit	Seišelu salas	Сейшельские о-ва
+SD	Sudaan	Sudan	Sudāna	Судан
+SE	Rootsi	Ruotsi	Zviedrija	Швеция
+SG	Singapur	Singapore	Singapūra	Сингапур
+SH	Saint Helena	Saint Helena	Sv.Helēnas sala	о-в Св. Елены
+SI	Sloveenia	Slovenia	Slovēnija	Словения
+SJ	Svalbard ja Jan Mayen	Huippuvuoret ja Jan Mayen	Svalbāra un Jana Majena sala	Шпицберген и Ян-Майен
+SK	Slovakkia	Slovakia	Slovākija	Словакия
+SL	Sierra Leone	Sierra Leone	Sjerraleone	Сьерра-Леоне
+SM	San Marino	San Marino	Sanmarīno	Сан-Марино
+SN	Senegal	Senegal	Senegāla	Сенегал
+SO	Somaalia	Somalia	Somālija	Сомали
+SR	Suriname	Suriname	Surinama	Суринам
+SS	Lõuna-Sudaan	Etelä-Sudan	Dienvidsudāna	Южный Судан
+ST	São Tomé ja Príncipe	São Tomé ja Príncipe	Santome un Prinsipi	Сан-Томе и Принсипи
+SV	El Salvador	El Salvador	Salvadora	Сальвадор
+SX	Sint Maarten	Sint Maarten	Sintmārtena	Синт-Мартен
+SY	Süüria	Syyria	Sīrija	Сирия
+SZ	Svaasimaa	Eswatini	Svatini	Эсватини
+TA	Tristan da Cunha	Tristan da Cunha	Tristana da Kuņjas salu teritorijas	Тристан-да-Кунья
+TC	Turks ja Caicos	Turks- ja Caicossaaret	Tērksas un Kaikosas salas	Тёркс и Кайкос
+TD	Tšaad	Tšad	Čada	Чад
+TF	Prantsuse Lõunaalad	Ranskan eteläiset ja antarktiset alueet	Francijas Dienvidjūru teritorija	Французские Южные территории
+TG	Togo	Togo	Togo	Того
+TH	Tai	Thaimaa	Taizeme	Таиланд
+TJ	Tadžikistan	Tadžikistan	Tadžikistāna	Таджикистан
+TK	Tokelau	Tokelau	Tokelau	Токелау
+TL	Ida-Timor	Itä-Timor	Austrumtimora	Восточный Тимор
+TM	Türkmenistan	Turkmenistan	Turkmenistāna	Туркменистан
+TN	Tuneesia	Tunisia	Tunisija	Тунис
+TO	Tonga	Tonga	Tonga	Тонга
+TR	Türgi	Turkki	Turcija	Турция
+TT	Trinidad ja Tobago	Trinidad ja Tobago	Trinidāda un Tobāgo	Тринидад и Тобаго
+TV	Tuvalu	Tuvalu	Tuvalu	Тувалу
+TW	Taiwan	Taiwan	Taivāna	Тайвань
+TZ	Tansaania	Tansania	Tanzānija	Танзания
+UA	Ukraina	Ukraina	Ukraina	Украина
+UG	Uganda	Uganda	Uganda	Уганда
+UM	Ühendriikide hajasaared	Yhdysvaltain erillissaaret	ASV Mazās Aizjūras salas	Внешние малые о-ва (США)
+US	Ameerika Ühendriigid	Yhdysvallat	Amerikas Savienotās Valstis	Соединенные Штаты
+UY	Uruguay	Uruguay	Urugvaja	Уругвай
+UZ	Usbekistan	Uzbekistan	Uzbekistāna	Узбекистан
+VA	Vatikan	Vatikaani	Vatikāns	Ватикан
+VC	Saint Vincent ja Grenadiinid	Saint Vincent ja Grenadiinit	Sentvinsenta un Grenadīnas	Сент-Винсент и Гренадины
+VE	Venezuela	Venezuela	Venecuēla	Венесуэла
+VG	Briti Neitsisaared	Brittiläiset Neitsytsaaret	Britu Virdžīnas	Виргинские о-ва (Великобритания)
+VI	USA Neitsisaared	Yhdysvaltain Neitsytsaaret	ASV Virdžīnas	Виргинские о-ва (США)
+VN	Vietnam	Vietnam	Vjetnama	Вьетнам
+VU	Vanuatu	Vanuatu	Vanuatu	Вануату
+WF	Wallis ja Futuna	Wallis ja Futuna	Volisa un Futunas salas	Уоллис и Футуна
+WS	Samoa	Samoa	Samoa	Самоа
+XK	Kosovo	Kosovo	Kosova	Косово
+YE	Jeemen	Jemen	Jemena	Йемен
+YT	Mayotte	Mayotte	Majota	Майотта
+ZA	Lõuna-Aafrika Vabariik	Etelä-Afrikka	Dienvidāfrikas Republika	Южно-Африканская Республика
+ZM	Sambia	Sambia	Zambija	Замбия
+ZW	Zimbabwe	Zimbabwe	Zimbabve	Зимбабве

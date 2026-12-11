@@ -17,8 +17,9 @@ from ._ner import EntitySpan, NERBackend, OnnxNER, TransformerNER, checked_entit
 from ._addresses import combine_address_spans
 from ._browser_boundary import repair_institution_boundaries
 from ._acronyms import link_organisation_acronyms
-from ._isbn import ISBNParts, ISBN_RANGE_URL, decode_isbn, isbn13
+from ._isbn import ISBNParts, ISBN_RANGE_URL, decode_isbn, isbn13, isbn_registration_group
 from ._roster import repair_roster_names
+from ._places import annotate_country_aliases, country_alias
 from ._pii import PII_BACKEND, PIISpan, _pii_many, default_workers, recognize_pii, redact
 from .grouping import NameGroup, group_names
 
@@ -28,7 +29,8 @@ __all__ = [
     "NERBackend", "OnnxNER", "TransformerNER", "PII_BACKEND", "PIISpan", "detect_language", "recognize_datetimes",
     "recognize_entities", "recognize_pii", "redact", "NameGroup", "group_names",
     "combine_address_spans",
-    "ISBNParts", "ISBN_RANGE_URL", "decode_isbn", "isbn13",
+    "ISBNParts", "ISBN_RANGE_URL", "decode_isbn", "isbn13", "isbn_registration_group",
+    "country_alias",
 ]
 
 Task = Literal["datetime", "pii", "ner"]
@@ -62,7 +64,8 @@ def recognize_entities(text: str, language: str | None = None, *, backend: NERBa
     spans = checked_entities(text, lang,
                              backend if backend is not None else _default_ner())
     spans = link_organisation_acronyms(text, repair_institution_boundaries(text,repair_roster_names(text,spans),lang), lang)
-    return combine_address_spans(text, spans) if combine_addresses else spans
+    result=combine_address_spans(text, spans) if combine_addresses else spans
+    return annotate_country_aliases(text,result,lang)
 
 
 class Analyzer:

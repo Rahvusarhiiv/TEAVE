@@ -4,7 +4,7 @@ import re
 
 from .schemas import DateSpan
 
-ERA = r"(?:e\.?\s*Kr\.?|e\.?\s*m\.?\s*a\.?|BCE|BC|eaa\.?|p\.?\s*m\.?\s*ē\.?|до\s+н\.?\s*э\.?)"
+ERA = r"(?:e\.?\s*Kr\.?|e\.[ \t]*m\.?[ \t]*a\.?|e[ \t]+m\.?[ \t]*a\.?|BCE|BC|eaa\.?|p\.?\s*m\.?\s*ē\.?|до\s+н\.?\s*э\.?)"
 _BCE = re.compile(
     rf"(?<![\w-])(?:(?:aastast|aastal|aastani|aasta|umbkaudu|umbes)\s+)*"
     rf"(?P<first>[1-9]\d{{0,3}})(?:\s*[–—-]\s*(?P<last>[1-9]\d{{0,3}}))?"

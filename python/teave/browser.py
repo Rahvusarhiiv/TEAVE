@@ -24,6 +24,7 @@ from ._preprocess import join_wrapped_lines
 from ._browser_boundary import repair_institution_boundaries, repair_subword_boundaries
 from ._acronyms import link_organisation_acronyms
 from ._roster import repair_roster_names
+from ._places import annotate_country_aliases
 from ._dates.span_index import SpanIndex
 from ._dates.biographical import add_biographical_dates
 from ._dates.masking import date_month_mask_ranges as date_month_mask_ranges
@@ -206,6 +207,7 @@ class BrowserAnalyzer:
             if "datetime" in selected:
                 dates = add_biographical_dates(text, dates, entities)
             entities = combine_address_spans(text, entities, dates=dates)
+            entities = annotate_country_aliases(text,entities,lang)
         if "pii" in selected and progress:
             progress("Scanning identifiers", .93)
         # A caller may retain the original OCR transcription in its editor.

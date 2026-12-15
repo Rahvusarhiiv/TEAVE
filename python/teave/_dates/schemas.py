@@ -31,3 +31,4 @@ class DateSpan:
     # Absolute code-point ranges of value-bearing endpoints when a duration
     # crosses prose. Empty means the entire contiguous span is the value.
     components: tuple[tuple[int, int], ...] = ()
+    weekdays: tuple[int, ...] = ()  # Recurring schedule; Monday=0.

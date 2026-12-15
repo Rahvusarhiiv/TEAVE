@@ -8,6 +8,7 @@ import phonenumbers
 
 from ._dates.span_index import SpanIndex
 from ._isbn import isbn_matches
+from ._cards import payment_card_networks
 from ._language import Language, resolve_language
 try:
     from ._native import Scanner
@@ -35,6 +36,7 @@ class PIISpan:
     end: int
     label: str
     validation: str
+    networks: tuple[str, ...] = ()
 
 
 @lru_cache(maxsize=4)
@@ -51,7 +53,14 @@ def default_workers() -> int:
 def _result(text: str, language: Language, raw: list[_NativeRow]) -> tuple[PIISpan, ...]:
     books = [PIISpan(*row) for row in isbn_matches(text)]
     book_index = SpanIndex(books)
-    spans = [*books, *(PIISpan(*row) for row in raw if not book_index.any_overlap(row[0], row[1]))]
+    spans = [*books]
+    for row in raw:
+        start,end,label,_ = row
+        if book_index.any_overlap(start,end):
+            continue
+        networks = payment_card_networks(text[start:end]) if label=="CREDIT_CARD" else ()
+        if label!="CREDIT_CARD" or networks:
+            spans.append(PIISpan(*row,networks))
     occupied = SpanIndex(spans)
     for phone in phonenumbers.PhoneNumberMatcher(text, _REGIONS[language], leniency=phonenumbers.Leniency.VALID):
         if not occupied.any_overlap(phone.start, phone.end):

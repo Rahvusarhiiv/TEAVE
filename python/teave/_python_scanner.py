@@ -6,6 +6,7 @@ from importlib.resources import files
 from ipaddress import ip_address
 import re
 import unicodedata
+from ._cards import payment_card_networks
 
 Hit = tuple[int, int, str, str]
 _FI_CHECK = "0123456789ABCDEFHJKLMNPRSTUVWXY"
@@ -54,10 +55,7 @@ def _iban(value: str) -> bool:
 
 
 def _card(value: str) -> bool:
-    digits = [int(ch) for ch in reversed(value) if ch.isdigit()]
-    def double(digit):
-        return 2 * digit - 9 * (digit >= 5)
-    return len(set(digits)) > 1 and sum(d if i % 2 == 0 else double(d) for i, d in enumerate(digits)) % 10 == 0
+    return bool(payment_card_networks(value))
 
 
 def _ip(value: str) -> bool:
@@ -125,7 +123,8 @@ def _scan(text: str) -> list[Hit]:
                 if (re.search(r"(?<!\w)(?:version|versioon|versio|versija|версия|punkt|section)[ \t]*[:=]?[ \t]*$", prefix, re.I)
                         or match[0] == "::" and not re.search(r"\[$|\bIPv6[ \t]*[:=]?[ \t]*$", prefix, re.I)):
                     continue
-            if label == "CREDIT_CARD" and after in (" ", "-") and text[end + 1:end + 2] in tuple("0123456789"):
+            if label == "CREDIT_CARD" and ((after in (" ", "-") and text[end+1:end+2].isascii() and text[end+1:end+2].isdigit())
+                    or (before in (" ", "-") and start>=2 and text[start-2].isascii() and text[start-2].isdigit())):
                 continue
             if label in _VALIDATORS:
                 status, valid = _VALIDATORS[label]

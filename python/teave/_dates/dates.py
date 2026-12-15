@@ -1783,8 +1783,8 @@ def _attach_russian_clock_times(text, dates):
 
 _ORDINAL_DAY = r"(?:[12]\d|3[01]|0?[1-9])(?!\d)"
 _SHARED_DAY_LIST = re.compile(
-    rf"(?<![\w./-])(?P<days>(?:{_ORDINAL_DAY}\.[ \t]*,[ \t]*){{0,20}}"
-    rf"{_ORDINAL_DAY}(?:\.?[ \t]*,?[ \t]+(?:ja|või)|\.[ \t]*,)[ \t]+)\Z", re.I
+    rf"(?<![\w./-])(?P<days>(?:{_ORDINAL_DAY}\.[ \t]*,{YEAR_GAP}){{0,20}}"
+    rf"{_ORDINAL_DAY}(?:\.?[ \t]*,?{YEAR_GAP}(?:ja|või)|\.[ \t]*,){YEAR_GAP})\Z", re.I
 )
 _YEAR_HEADING = re.compile(rf"^[ \t]*(?P<year>{YEAR_NUMBER})\.?[ \t]*\r?\n(?:[ \t]*\r?\n){{0,2}}[ \t]*\Z", re.M)
 
@@ -1843,6 +1843,31 @@ _ET_MONTH_FORMS = tuple((month,re.compile(
                         rf"(?:{_estonian_month_word(month, root)}|{_named_month_word(month,root,'et',LATIN)})",re.I))
                         for month,root in MONTH_ROOTS['et'])
 _ET_MONTH = "(?:"+"|".join(pattern.pattern for _,pattern in _ET_MONTH_FORMS)+")"
+
+
+def _estonian_labelled_split_day(text):
+    pattern = re.compile(
+        rf"(?<!\w)(?P<year>{YEAR_NUMBER})\.?{YEAR_GAP}(?:a\.|aasta(?:l)?)"
+        rf"{YEAR_GAP}(?P<month>{_ET_MONTH}){YEAR_GAP}(?:kuu{YEAR_GAP})?"
+        rf"(?P<day>{_ORDINAL_DAY})\.?{YEAR_GAP}päe[vw](?:al|ani|aks|ast)(?!\w)", re.I)
+    for match in pattern.finditer(text):
+        month=next(n for n, form in _ET_MONTH_FORMS if form.fullmatch(match["month"]))
+        if span:=_make_day_span(text,match,int(match["year"]),month,int(match["day"]),"estonian-labelled-split-day"):
+            yield span
+
+
+def _estonian_month_table(text, dates):
+    pattern=re.compile(rf"(?m)^[ \t]*(?P<month>{_ET_MONTH})[ \t]*\r?\n"
+                       r"[ \t]*[^\W\d_][^\n\d]{0,40}[ \t]+\d+(?:[ \t]+\d+){3,}[ \t]*(?=$|\r?\n)",re.I)
+    matches=list(pattern.finditer(text))
+    if not matches:
+        return dates
+    table=SpanIndex(matches,start=lambda m:m.start(),end=lambda m:m.end())
+    retained=[span for span in dates if not (span.normalized.startswith("--") and table.any_overlap(span.start,span.end))]
+    for match in matches:
+        month=next(n for n,form in _ET_MONTH_FORMS if form.fullmatch(match["month"]))
+        retained.append(DateSpan(match["month"],f"--{month:02d}","month",*match.span("month"),"estonian-month-table"))
+    return sorted(retained,key=lambda span:span.start)
 
 
 def _estonian_calendar_context(text: str, dates: list[DateSpan]) -> list[DateSpan]:
@@ -2185,14 +2210,14 @@ def _merge_exact_and_historical(
 
 
 _ET_CLOCK = re.compile(
-        r"\b(?:algusega[ \t]+)?(?:(?P<prefix>homm?ikul|õhtul|päeval)[ \t]+)?(?:kell(?:[ae])?\.?|kl\.)"
+        rf"\b(?:algusega[ \t]+)?(?:(?P<prefix>homm?ikul|õhtu(?:l|-{YEAR_GAP}sel{YEAR_GAP}ajal)?|(?<!-\n)päe[vw]al){YEAR_GAP})?(?:kell(?:[ae])?\.?|kl\.)"
         r"(?=[ \t\r\n])[ \t]*(?:\r?\n[ \t]*)?"
         r"(?:(?P<fraction>kolmveerand|veerand|pool)[ \t]+)?"
         r"(?:(?P<hour>2[0-4]|[01]?\d)(?:[.: ]?(?P<minute>[0-5]\d))?"
         rf"|(?P<hour_word>{'|'.join(_ET_WRITTEN_HOURS)}))(?![\w:]|\.\d)"
-        r"(?:[ \t]*[–—-][ \t]*(?:kell[ \t]+)?(?P<endhour>[01]?\d|2[0-3])"
+        r"(?:(?:[ \t]*[–—-][ \t]*|[ \t]+ja[ \t]+(?=\d{1,2}[ \t]+[vw]ahel\b))(?:kell[ \t]+)?(?P<endhour>[01]?\d|2[0-3])"
         r"(?:[.: ]?(?P<endminute>[0-5]\d))?(?:-?ni\b)?(?![\w:]|\.\d))?"
-        rf"(?:[ \t]+(?P<daypart>homm?ikul|õhtul|päeval|[ep][ \t]*\.[ \t]*l\."
+        rf"(?:[ \t]+[vw]ahel\b)?(?:{YEAR_GAP}(?P<daypart>homm?ikul|hom[m]?\.|õhtul?|õht\.|päe[vw]al|[ep][ \t]*\.[ \t]*l\."
         rf"|(?:enne|peale|pärast)[ \t]+lõu(?:-{YEAR_GAP})?nat)(?!\w))?(?:[ \t]+(?P<approx>paiku))?",
         flags=re.IGNORECASE,
 )
@@ -2219,20 +2244,25 @@ def _estonian_clock_value(match: re.Match[str]):
     fraction = (match["fraction"] or "").casefold()
     if (fraction and (not 1 <= hour <= 24 or match['minute'])) or (not fraction and hour > 23):
         return None
-    daypart = (match["daypart"] or match["prefix"] or "").casefold()
-    pm = daypart.startswith(("peale ", "pärast ")) or re.fullmatch(r"p\s*\.\s*l\.", daypart)
-    am = daypart.startswith("enne ") or re.fullmatch(r"e\s*\.\s*l\.", daypart)
-    if ((daypart == "õhtul" or pm) and 1 <= hour < 12) or (daypart == "päeval" and 1 <= hour <= 6):
+    daypart = (match["daypart"] or match["prefix"] or "").casefold().replace("w","v")
+    pm = daypart.startswith(("peale ", "pärast ","õht")) or re.fullmatch(r"p\s*\.\s*l\.", daypart)
+    am = daypart.startswith(("enne ","hom")) or re.fullmatch(r"e\s*\.\s*l\.", daypart)
+    if (pm and 1 <= hour < 12) or (daypart == "päeval" and 1 <= hour <= 6):
         hour += 12
-    elif fraction and daypart == 'õhtul' and hour == 12:
+    elif fraction and pm and hour == 12:
         hour = 24
-    elif not fraction and (daypart in {"hommikul", "homikul"} or am) and hour == 12:
+    elif not fraction and am and hour == 12:
         hour = 0
     minute = {"veerand":15, "pool":30, "kolmveerand":45}.get(fraction, int(match['minute'] or 0))
     if fraction:
         hour = (hour - 1) % 24
+    end = int(match['endhour']) if match['endhour'] else None
+    if end is not None and (pm and 1<=end<12 or daypart=="päeval" and 1<=end<=6):
+        end+=12
+    elif end==12 and am:
+        end=0 if hour==0 else 12
     return dict(time=f"{hour:02d}:{minute:02d}", time_approximate=bool(match['approx']),
-                time_end=f"{int(match['endhour']):02d}:{match['endminute'] or '00'}" if match['endhour'] else None)
+                time_end=f"{end:02d}:{match['endminute'] or '00'}" if end is not None else None)
 
 
 def _attach_estonian_clock_times(text: str, dates: list[DateSpan]) -> list[DateSpan]:
@@ -2301,22 +2331,46 @@ def _attach_estonian_dayparts(text: str, dates: list[DateSpan]) -> list[DateSpan
 def _estonian_unanchored_times(text: str, dates: Sequence[DateSpan]) -> list[DateSpan]:
     occupied = SpanIndex(dates)
     extra = []
-    for match in _ET_CLOCK.finditer(text):
+    clocks=list(_ET_CLOCK.finditer(text))
+    clock_end=0
+    schedule=re.compile(r"(?i)\b(?P<work>äri)[-\s]*pä[ei][vw]iti\b|\b(?P<sunday>püha)[-\s]*päe[vw]iti\b")
+    for i,match in enumerate(clocks):
+        if match.start()<clock_end:
+            continue
         if occupied.any_overlap(*match.span()) or not (value := _estonian_clock_value(match)):
             continue
+        prefix=text[max(0,match.start()-75):match.start()]
+        recurring=next((m for m in schedule.finditer(prefix) if not prefix[m.end():].strip()),None)
+        weekdays=tuple(range(5)) if recurring and recurring["work"] else (6,) if recurring else ()
+        start=match.start()-(len(prefix)-recurring.start()) if recurring else match.start()
+        end=match.end()
+        nxt=clocks[i+1] if i+1<len(clocks) else None
+        if (nxt and not value["time_end"] and match["daypart"] and nxt["daypart"]
+                and re.fullmatch(r"[ \t]*(?:kuni[ \t]+)?",text[end:nxt.start()])
+                and (last:=_estonian_clock_value(nxt)) and last["time"]>value["time"]):
+            value["time_end"]=last["time"];end=nxt.end();clock_end=end
+        continuation=re.match(r"[ \t]+ja[ \t]+(([01]?\d|2[0-3])[ \t]*[–—-][ \t]*([01]?\d|2[0-3])"
+                              r"(?P<pm>[ \t]+p\s*\.\s*l\.)?)(?![\w.:])",
+                              text[end:end+40],re.I) if value["time_end"] else None
+        office=bool(weekdays or re.search(r"\b(?:kontor|büroo|kassa)\w*\s+(?:a[wv]atud|lahti)\s*$",prefix,re.I))
+        if (office and (not continuation or (continuation["pm"] and continuation["pm"].strip())) and value["time_end"] and value["time_end"]<value["time"] and
+                7<=int(value["time"][:2])<=12 and 1<=int(value["time_end"][:2])<=7 and not match["daypart"]):
+            value["time_end"]=f"{int(value['time_end'][:2])+12:02d}"+value["time_end"][2:]
+            value["time_approximate"]=True
         note=("The source does not specify AM/PM or which day the end falls on."
               if value["time_end"] and value["time_end"]<value["time"] else "")
-        extra.append(DateSpan(match[0],value["time"],"time",*match.span(),"estonian-unanchored-clock",
-                              temporal_note=note,**value))
-        if value["time_end"]:
-            continuation=re.match(r"[ \t]+ja[ \t]+(([01]?\d|2[0-3])[–—-]([01]?\d|2[0-3]))(?![\w.:])",
-                                  text[match.end():match.end()+30],re.I)
-            if continuation:
-                start,end=(match.end()+i for i in continuation.span(1))
-                clock=f"{int(continuation[2]):02d}:00"
-                if not occupied.any_overlap(start,end):
-                    extra.append(DateSpan(text[start:end],clock,"time",start,end,"estonian-coordinated-hours",
-                                          time=clock,time_end=f"{int(continuation[3]):02d}:00"))
+        if value["time_approximate"] and office and not note:
+            note="Afternoon endpoint inferred from the opening-hours context."
+        extra.append(DateSpan(text[start:end],value["time"],"time",start,end,"estonian-unanchored-clock",
+                              temporal_note=note,weekdays=weekdays,**value))
+        if continuation:
+            lo,hi=(end+j for j in continuation.span(1))
+            hours=[int(continuation[k]) for k in (2,3)]
+            if continuation["pm"]:hours=[h+12 if 1<=h<12 else h for h in hours]
+            if not occupied.any_overlap(lo,hi):
+                clock=f"{hours[0]:02d}:00"
+                extra.append(DateSpan(text[lo:hi],clock,"time",lo,hi,"estonian-coordinated-hours",
+                                      time=clock,time_end=f"{hours[1]:02d}:00",weekdays=weekdays))
         # A compact time explicitly coordinated with a labelled clock in a
         # travel sentence, rather than a bare number after 'oleks' anywhere.
         following = re.match(r"[ \t]+ja(?=\s)[ \t]*(?:\r?\n[ \t]*)?[^.\n\d]{1,60}\boleks[ \t]+([01]\d|2[0-3])([0-5]\d)(?=[.,;]|$)",
@@ -2327,6 +2381,12 @@ def _estonian_unanchored_times(text: str, dates: Sequence[DateSpan]) -> list[Dat
             if not occupied.any_overlap(start,end):
                 extra.append(DateSpan(text[start:end],clock,"time",start,end,
                                       "estonian-coordinated-clock",time=clock))
+    for match in re.finditer(r"(?i)\bkohalise\s+aja\s+järele[ \t]+([01]?\d|2[0-3])[ \t]+ja[ \t]+([01]?\d|2[0-3])[ \t]+[vw]ahel\b",text):
+        if not occupied.any_overlap(*match.span()):
+            time=f"{int(match[1]):02}:00"
+            extra.append(DateSpan(match[0],time,"time",*match.span(),"estonian-local-clock-window",time=time,
+                time_end=f"{int(match[2]):02}:00",temporal_note="Local clock time; AM/PM not stated."))
+    occupied=SpanIndex((*dates,*extra))
     for match in _ET_WEEKDAY.finditer(text):
         if occupied.any_overlap(*match.span()):
             continue
@@ -2390,6 +2450,9 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         # Keep tightly labelled archival patterns ahead of the more general
         # named-month grammar when both cover the same source span.
         exact_candidates.extend(_estonian_archival_dates(text, digits))
+        exact_candidates.extend(_estonian_labelled_split_day(text))
+        for match in re.finditer(r"\bsead\.[ \t]+(?P<year>1[6789]\d{2}|20\d{2})(?!\d)",text,re.I):
+            exact_candidates.append(DateSpan(match["year"],match["year"],"year",*match.span("year"),"estonian-law-edition-year"))
         exact_candidates.extend(_estonian_written_calendar_dates(text))
         exact_candidates.extend(_estonian_year_first_partial_dates(text, digits))
         exact_candidates.extend(_estonian_month_periods(text))
@@ -2425,6 +2488,7 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         merged = _estonian_adjacent_date_context(text, reject_roster_dates(text,merged))
         merged = recognize_schedules(text,merged,_ET_MONTH_FORMS)
         merged = _estonian_calendar_context(text,merged)
+        merged = _estonian_month_table(text,merged)
     merged = _merge_estonian_duration_ranges(text, merged) if language == "et" else merged
     merged = _merge_dash_date_ranges(text, merged)
     merged = _attach_numeric_clock_times(text, merged)

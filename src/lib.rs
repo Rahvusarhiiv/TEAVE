@@ -101,7 +101,31 @@ fn card(s: &str) -> Option<&'static str> {
         .filter(u8::is_ascii_digit)
         .map(|b| b - b'0')
         .collect();
-    if !matches!(digits.first(), Some(3..=6)) || digits.iter().all(|d| *d == digits[0]) {
+    let n = digits.len();
+    if !(12..=19).contains(&n) || digits.iter().all(|d| *d == digits[0]) {
+        return None;
+    }
+    let prefix = |width| {
+        digits[..width]
+            .iter()
+            .fold(0u32, |acc, &d| acc * 10 + d as u32)
+    };
+    let (a, b, c, d) = (prefix(2), prefix(3), prefix(4), prefix(6));
+    if !(digits[0] == 4 && [13, 16, 19].contains(&n)
+        || n == 16 && ((51..=55).contains(&a) || (2221..=2720).contains(&c))
+        || n == 15 && [34, 37].contains(&a)
+        || n >= 16
+            && (c == 6011
+                || a == 65
+                || (644..=649).contains(&b)
+                || a == 62
+                || (622126..=622925).contains(&d)
+                || (3528..=3589).contains(&c))
+        || [
+            5018, 5020, 5038, 5612, 5893, 6304, 6390, 6759, 6761, 6762, 6763,
+        ]
+        .contains(&c))
+    {
         return None;
     }
     let sum: u32 = digits
@@ -120,6 +144,21 @@ fn card(s: &str) -> Option<&'static str> {
         })
         .sum();
     (sum % 10 == 0).then_some("checksum")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{card, scan};
+
+    #[test]
+    fn card_requires_supported_network_and_checksum() {
+        assert_eq!(card("4111 1111 1111 1111"), Some("checksum"));
+        assert_eq!(card("2223000048400011"), Some("checksum"));
+        assert_eq!(card("4111 1111 1111 1112"), None);
+        assert!(scan("5-4111-1111-1111-1111-5")
+            .iter()
+            .all(|hit| hit.2 != "CREDIT_CARD"));
+    }
 }
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
@@ -168,11 +207,15 @@ fn scan(text: &str) -> Vec<Hit> {
                             && text[end + 1..].starts_with(|c: char| c.is_ascii_digit()))
                         || after == Some(':') && m.as_str().contains(':')))
                 || (*kind == "CREDIT_CARD"
-                    && [" ", "-"].iter().any(|sep| {
+                    && ([" ", "-"].iter().any(|sep| {
                         text[end..]
                             .strip_prefix(sep)
                             .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()))
-                    }))
+                    }) || before.is_some_and(|c| matches!(c, ' ' | '-'))
+                        && text[..start - 1]
+                            .chars()
+                            .next_back()
+                            .is_some_and(|c| c.is_ascii_digit())))
             {
                 continue;
             }

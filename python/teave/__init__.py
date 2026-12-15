@@ -21,10 +21,12 @@ from ._isbn import ISBNParts, ISBN_RANGE_URL, decode_isbn, isbn13, isbn_registra
 from ._roster import repair_roster_names
 from ._places import annotate_country_aliases, country_alias
 from ._pii import PII_BACKEND, PIISpan, _pii_many, default_workers, recognize_pii, redact
+from ._cards import payment_card_networks
 from .grouping import NameGroup, group_names
 
 __version__ = version("TEAVE")
 __all__ = [
+    "payment_card_networks",
     "Analysis", "Analyzer", "DateSpan", "EntitySpan", "Language", "LanguageError",
     "NERBackend", "OnnxNER", "TransformerNER", "PII_BACKEND", "PIISpan", "detect_language", "recognize_datetimes",
     "recognize_entities", "recognize_pii", "redact", "NameGroup", "group_names",

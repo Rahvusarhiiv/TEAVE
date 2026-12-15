@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.9
+
+- Recognise archival Estonian opening hours, recurring weekdays, wrapped day lists and labelled calendar fields.
+- Improve local event cues for gazette editions, meetings, decisions, signatures, conflicts and deadlines.
+- Require a Luhn checksum and a supported network format for payment-card candidates. Expose all possible networks on the span and through `payment_card_networks`.
+- Group witnessed Estonian case variants when the rest of the name agrees.
+
 ## 0.2.8
 
 - Identify supported ISBN registration agencies without a range file.

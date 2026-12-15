@@ -1,0 +1,47 @@
+"""Narrow archival date cues, shared with TeXplorer's release bridge."""
+import re
+
+ARCHIVAL_CUES = (
+    ("Deadline", "⏳", r"\btähtajaga\b|\btähtajaks\b|\btähtaeg\b"),
+    ("Legal or government decision", "⚖️", r"\bkinnitatud\b|\b[vw]alis\b|\bsead(?=\.)"),
+    ("Document or signature", "✍️", r"\balla\s+kirjutanud\b"),
+    ("Service or work", "🧰", r"\btöötunn\w*\b|\b(?:kontor|büroo)\s+a[vw]atud\b|\b[vw]õtab\s+(?:esialgul\s+)?[vw]astu(?=\s+kella)"),
+    ("Conflict", "⚔️", r"\b(?:[vw]äesalgad|[vw]äeosad)[^.!?;]{0,105}?\btungima\b"),
+    ("Media or public presentation", "📰", r"\b(?:[vw]äljaanne\w*|[vw]äljaand[ed]\w*|(?:esimene|teine|kolmas|neljas)\s+trükk|"
+        r"hääle[-\s]*kandja[^.!?;]{0,45}?numbris|teataja\s+nr\.\s*\d+|kuulu(?:-[ \t]*\r?\n[ \t]*)?tas)\b"),
+    ("Event", "🗓️", r"\b(?:koosolek\w*|kokkukutse\w*|astub(?=[^.!?;]{0,32}\d[^!?;]{0,36}\bkokku))\b"),
+)
+_PATTERNS = [(label,emoji,re.compile(pattern,re.I)) for label,emoji,pattern in ARCHIVAL_CUES]
+_ABBREVIATION = re.compile(r"\b(?:nr|no|a|sead|apr|now|nom|dets|okt)\.",re.I)
+
+
+def archival_date_cue(text, start, end):
+    """Return one cue and absolute offsets, without guessing across paragraphs."""
+    lo=max(0,start-65)
+    window=text[lo:min(len(text),end+170)]
+    candidates=[]
+    for label,emoji,pattern in _PATTERNS:
+        for match in pattern.finditer(window):
+            a,b=lo+match.start(),lo+match.end()
+            before=b<=end and a<start
+            if a<start<b and not (label=="Service or work" and b<=end):
+                continue
+            if not before and a<end:
+                continue
+            gap=text[b:start] if before else text[end:a]
+            distance=len(gap)
+            if (distance>48 and label!="Conflict") or re.search(r"\r?\n[ \t]*\r?\n|[!?;]",gap):
+                continue
+            clean=_ABBREVIATION.sub("",gap)
+            clean=re.sub(r"(?<=\d)\.(?!\d)","",clean)
+            if not before or label=="Event":
+                clean=re.sub(r"^\s*\.\s*","",clean)
+            if label=="Legal or government decision" and match[0].lower()=="sead":
+                clean=clean.removeprefix(".")
+            if re.search(r"\.(?:\s|$)",clean):
+                continue
+            candidates.append((not before,distance,a,b,label,emoji))
+    if candidates:
+        after,distance,a,b,label,emoji=min(candidates)
+        return label,emoji,a,b,distance,"after" if after else "before" if b<=start else "overlap"
+    return None

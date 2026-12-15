@@ -1,5 +1,32 @@
 // TEAVE model-free browser extraction. A host supplies the phone parser;
 // no source text or identifiers ever leave this module.
+export function paymentCardNetworks(value) {
+  if(!/^[0-9](?:[ -]?[0-9]){11,18}$/.test(value))return [];
+  const digits=value.replace(/[ -]/g,''),n=digits.length;
+  const sum=[...digits].reverse().reduce((total,raw,i)=>{
+    const digit=Number(raw);return total+(i%2?digit*2-(digit>=5?9:0):digit);
+  },0);
+  if(sum%10||/^([0-9])\1+$/.test(digits))return [];
+  const [a,b,c,d]=[2,3,4,6].map(k=>Number(digits.slice(0,k))),between=(x,lo,hi)=>lo<=x&&x<=hi;
+  const networks=[];
+  if(digits[0]==='4'&&[13,16,19].includes(n))networks.push('Visa');
+  if(n===16&&(between(a,51,55)||between(c,2221,2720)))networks.push('Mastercard');
+  if(n===15&&[34,37].includes(a))networks.push('American Express');
+  if(n>=16&&(c===6011||a===65||between(b,644,649)||between(d,622126,622925)))networks.push('Discover');
+  if(n>=16&&a===62)networks.push('UnionPay');
+  if(n>=16&&between(c,3528,3589))networks.push('JCB');
+  if(!networks.length&&[5018,5020,5038,5612,5893,6304,6390,6759,6761,6762,6763].includes(c))networks.push('Maestro');
+  return networks;
+}
+
+export function paymentCardSpans(text){
+  return [...text.matchAll(/(?<![\p{L}\p{N}_]|\d[ -])[2-6](?:[ -]?\d){11,18}(?![\p{L}\p{N}_]|[ -]\d)/gu)]
+    .flatMap(match=>{
+      const networks=paymentCardNetworks(match[0]);
+      return networks.length?[{start:match.index,end:match.index+match[0].length,kind:'CREDIT_CARD',validation:'checksum',source:'local-pattern',networks}]:[];
+    });
+}
+
 export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   if(typeof parsePhoneNumberFromString!=='function')throw new TypeError('TEAVE needs a libphonenumber-compatible parser');
 
@@ -410,7 +437,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
 
   function luhn(value) {
     const digits=value.replace(/[ -]/g,'');
-    if(!/^\d{13,19}$/.test(digits)||/^([0-9])\1+$/.test(digits))return false;
+    if(!/^\d{12,19}$/.test(digits)||/^([0-9])\1+$/.test(digits))return false;
     let sum=0;
     for(let i=digits.length-1,alternate=false;i>=0;i--,alternate=!alternate) {
       let n=Number(digits[i]);if(alternate){n*=2;if(n>9)n-=9;}sum+=n;
@@ -497,7 +524,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     });
     scan(ibanPattern,'IBAN_CODE',value=>validIban(value)?'checksum':'possible-identifier');
     scan(/(?<![\p{L}\p{N}])\d{6}[+\-YXWVUABCDEF]\d{3}[0-9A-Z](?![\p{L}\p{N}])/giu,'FI_PERSONAL_CODE',value=>finnishPersonalCodeInfo(value)?'checksum-and-calendar':'possible-identifier');
-    scan(/(?<!\d)[2-6](?:[ -]?\d){12,18}(?![ -]?\d)/g,'CREDIT_CARD',(value,start)=>luhn(value)?'checksum':context('card',start,value.length)?'possible-identifier':false);
+    raw.push(...paymentCardSpans(text));
     raw.push(...phoneCandidates(text,phoneCountry));
     raw.push(...organizationCodeCandidates(text,organizationCodes));
     scan(/\b\d{2,3}[ -]?[A-Z]{3}\b/g,'CAR_NUMBER',(value,start)=>!/(?:EUR|USD|EEK|GBP|PDF)$/.test(value)&&context('car',start,value.length)?'contextual-candidate':false);

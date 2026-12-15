@@ -1,6 +1,14 @@
 from teave import group_names
 
 
+def test_estonian_multiword_inflection_uses_only_witnessed_name():
+    groups={row.canonical:row for row in group_names(
+        ["Riigi Teataja","Riigi Teatajas","Linna Teataja","Vana Teatajas"],"et")}
+    assert groups["Riigi Teataja"].count==2
+    assert groups["Linna Teataja"].count==1
+    assert groups["Vana Teatajas"].count==1
+
+
 FINNISH_FORMS=(
     "Jussi Juholaisen","Jussi Juholainen","Jussi","Juholaiselle",
     "Jussi Juholaisella","Jussi Juholaisenkin","Jussi Juholaisesta","Jussikin",

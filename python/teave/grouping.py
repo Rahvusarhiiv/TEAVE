@@ -20,6 +20,31 @@ _NE_ENDINGS = ("n","ssa","ssä","sta","stä","lla","llä","lle","lta","ltä","ks
 
 
 _LITERAL_SUFFIXES = tuple(sorted(set(_VOWEL_ENDINGS + _CONSONANT_ENDINGS)))
+_ET_VOWELS = "aeiouõäöü"
+_ET_CASE_ENDINGS = ("", "s", "st", "le", "l", "lt", "ks", "ni", "na", "ta", "ga", "t")
+
+
+def estonian_case_bases(word: str) -> frozenset[str]:
+    """Generate regular endings only; the caller must witness the base."""
+    word = unicodedata.normalize("NFC",word).casefold()
+    if not word.isalpha():
+        return frozenset()
+    bases = set()
+    for ending in _ET_CASE_ENDINGS:
+        if not word.endswith(ending):
+            continue
+        stem = word[:-len(ending)] if ending else word
+        if ending and stem and stem[-1] in _ET_VOWELS:
+            bases.add(stem)
+        if stem.endswith("i") and len(stem)>1 and stem[-2] not in _ET_VOWELS:
+            bases.add(stem[:-1])
+        if stem.endswith("se") and ending != "t":
+            bases.add(stem[:-1]+"k")
+        if stem.endswith("nna"):
+            bases.add(stem[:-3]+"nd")
+    if word.endswith("ske"):
+        bases.add(word[:-1])
+    return frozenset(base for base in bases if len(base)>=4 and len(base)<len(word))
 
 
 def finnish_case_bases(word: str) -> frozenset[str]:
@@ -69,7 +94,7 @@ def group_names(names: Iterable[str], language: Language, *, attach_short: bool 
     """Group witnessed name forms; not a claim that two mentions are one person.
 
     This pass takes strings from one entity type. It supports exact matches
-    for all four languages and indexed, witnessed case variants for Finnish.
+    for all four languages and indexed, witnessed case variants for Estonian and Finnish.
     By default, bare names stay separate from full names. Even when enabled,
     a short name is linked only to a unique compatible full form.
     """
@@ -90,7 +115,8 @@ def group_names(names: Iterable[str], language: Language, *, attach_short: bool 
         if key not in tokens:
             tokens[key]=tuple(_WORD.findall(key))
     merged = {}
-    if language == "fi":
+    if language in {"et","fi"}:
+        case_bases = estonian_case_bases if language=="et" else finnish_case_bases
         # Index witnessed last words under the exact given-name sequence.
         # Nothing needs all pairs of full names or a guessed surname lemma.
         witnessed = defaultdict(list)
@@ -101,7 +127,7 @@ def group_names(names: Iterable[str], language: Language, *, attach_short: bool 
         for key, words in tokens.items():
             if not words:
                 continue
-            candidates = {target for base in finnish_case_bases(words[-1])
+            candidates = {target for base in case_bases(words[-1])
                           for target in witnessed.get((*words[:-1],base),()) if target != key}
             if candidates:
                 hypotheses[key]=candidates
@@ -120,7 +146,7 @@ def group_names(names: Iterable[str], language: Language, *, attach_short: bool 
                 roots={terminal(candidate) for candidate in candidates}
                 if len(roots)==1 and None not in roots and key not in roots:
                     merged[key]=next(iter(roots))
-        if attach_short:
+        if attach_short and language=="fi":
             endpoints=defaultdict(set)
             for key,words in tokens.items():
                 if key not in merged and len(words)>1:
@@ -136,6 +162,6 @@ def group_names(names: Iterable[str], language: Language, *, attach_short: bool 
     for key, variants in counts.items():
         # Resolve chains only when the direction stays unambiguous. A cycle
         # isn't evidence for any canonical name.
-        target=(terminal(key) or key) if language=="fi" else key
+        target=(terminal(key) or key) if language in {"et","fi"} else key
         result[target].update(variants)
     return tuple(NameGroup(displays[key],tuple(variants.items())) for key,variants in result.items())

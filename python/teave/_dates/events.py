@@ -8,6 +8,7 @@ from typing import Literal
 
 from .schemas import DateSpan
 from .event_vocabulary import EVENT_CUES
+from .archival_event_cues import archival_date_cue
 
 
 ADULT_FIELDS = {
@@ -233,7 +234,7 @@ class DateEventCue:
 
 
 _SAFE_ABBREVIATION = re.compile(
-    r"\b(?:a|sünd|snd|sd|süd|jaan|veebr|febr|märts|apr|aug|sept|okt|nov|now|dets|jsk|jaosk|no|nr|ev|lut|kog)\.",
+    r"\b(?:a|sünd|snd|sd|süd|jaan|veebr|febr|märts|apr|aug|sept|okt|nov|now|dets|jsk|jaosk|no|nr|ev|lut|kog|sead)\.",
     flags=re.IGNORECASE,
 )
 
@@ -362,6 +363,11 @@ def classify_date_cue(
                 candidates.append(
                     (direction_rank[direction], max(0, distance), priority, cue)
                 )
+    archival = archival_date_cue(source_text,span.start,span.end)
+    if archival:
+        label,emoji,a,b,distance,direction=archival
+        candidates.append((direction_rank[direction],distance,len(_DOCUMENT_DATE_EVENTS),
+                           DateEventCue(emoji,label,a,b,distance,direction)))
     return min(candidates, key=lambda item: item[:3])[3] if candidates else None
 
 

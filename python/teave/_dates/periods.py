@@ -34,6 +34,9 @@ def estonian_periods(text, month_forms):
         return next(n for n,pattern in month_forms if pattern.fullmatch(word))
     def span(m, start, end=None, precision='month', note='', pattern='estonian-bounded-period'):
         return DateSpan(m[0],start,precision,*m.span(),pattern,range_end=end,temporal_note=note)
+    for m in re.finditer(rf"(?<!\w)(?P<y>{_Y})\.?\s*(?:aasta\b|a\.)\s*(?P<h>II|I)\s+(?:poolaasta\w*|pool(?:eks|el|eni|est|t|e)?|p\.)(?!\w)",text,re.I):
+        lo,hi=(1,6) if m["h"].upper()=="I" else (7,12)
+        yield span(m,f"{m['y']}-{lo:02}",f"{m['y']}-{hi:02}")
     for m in re.finditer(r"(?<!\w)(?P<c>1\d|20|21)\.[ \t]+sajandi[ \t]+(?P<d>[1-9]0)[-–]?nda(?:il|tel|te)[ \t]+aasta(?:il|tel|te)\b",text,re.I):
         start=(int(m["c"])-1)*100+int(m["d"])
         yield span(m,str(start),str(start+9),"year")

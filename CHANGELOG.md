@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.10
+
+- Add multilingual archival event cues, Estonian historical half-years and
+  clock ranges, and exclude statutory section numbers from date recognition.
+- Parse historical mark-and-penny expressions as single amounts and retain
+  equivalent written and numeric ledger forms as one source mention.
+
 ## 0.2.9
 
 - Recognise archival Estonian opening hours, recurring weekdays, wrapped day lists and labelled calendar fields.

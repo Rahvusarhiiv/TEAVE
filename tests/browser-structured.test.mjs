@@ -4,6 +4,24 @@ import {createStructuredAnalyzer} from '../python/teave/_browser_structured.mjs'
 
 const analyzer=createStructuredAnalyzer(()=>undefined);
 
+test('historical marks and pennies stay one amount, including matching written restatements',()=>{
+  const examples=[
+    ['nelikümmendwiie\ntuhat kuussada kaheksateist (45.618) marka 49 p.','45618.49'],
+    ['Kaks miljoni seitsesada nelikümmendwiis tuhat seitsesada kakskümmend marka 40 penni','2745720.40'],
+    ['üks miljon ükssada wiiskümmendüheksa\ntuhat kuussada kakskümmendwiis (1.159.625)\nmarka 58 penni','1159625.58'],
+    ['Mrk. 83.038.410 —\n(Kaheksakümmendkolm miljoni kolmkümmendkaheksa tuhat nelisada kümme marka)','83038410'],
+    ['7.151.961 60\n(Seitse miljoni sadawiiskümmendüks tuhat üheksasada kuuskümmendüks marka 60 penni)','7151961.60'],
+    ['1.150.625 marga 58 penni','1150625.58'],
+    ['373.750 marka 25 penni','373750.25'],
+    ['1.030.379.520 marka 74 penni.\n(Üks miljard kolmkümmend miljoni kolmsada-\nseitsekümmendüheksa tuhat wiissada kakskümmend\nmarka 74 penni)','1030379520.74'],
+  ];
+  for(const [text,amount] of examples){
+    const [{start,end,currency,amounts},...rest]=analyzer.detectMoneySpans(text,{language:'et'});
+    assert.deepEqual([text.slice(start,end),currency,amounts,rest],[text,'MARK',[amount],[]]);
+  }
+  assert.equal(analyzer.detectMoneySpans('373 marka (kakssada marka)',{language:'et'}).length,2);
+});
+
 test('Estonian price clauses allow locally shared currency without matching unrelated numbers',()=>{
   const examples=[
     ['10 miljoni krooni eest, millest kahe kuuga maksti ära umbes 3,5 miljonit.', [10e6,3.5e6]],

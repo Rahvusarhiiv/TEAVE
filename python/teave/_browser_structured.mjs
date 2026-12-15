@@ -230,7 +230,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const repeatSource=String.raw`(?:\(\s*\d+(?:[.,]\d+)*\s*\)|/\s*\d+(?:[.,]\d+)*\s*/)`;
   const wordGap=String.raw`[ \t\u00a0]{0,8}(?:\r?\n[ \t\u00a0]{0,8})?`;
   const betweenWords=String.raw`${wordGap}(?:(?:-|${repeatSource})${wordGap})?`;
-  const writtenMoney=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<head>(?:${historicWord})(?:${betweenWords}(?:${historicWord})){0,8})(?!\p{L})(?:${wordGap}(?<repeat>${repeatSource}))?${wordGap}(?<unit>kroon(?:i)?|mar(?:k|ga)|rubla|euro(?:t|ni)?)(?!\p{L})`,'giu');
+  const writtenMoney=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<head>(?:${historicWord})(?:${betweenWords}(?:${historicWord})){0,20})(?!\p{L})(?:${wordGap}(?<repeat>${repeatSource}))?${wordGap}(?<unit>kroon(?:i)?|mar(?:ka?|ga)|rubla|euro(?:t|ni)?)(?!\p{L})`,'giu');
   const implicitMagnitude=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])(?<value>${number})[ \t]+(?<scale>miljon(?:ini|it|i)|miljard(?:ini|it|i)|milj\.)(?!\p{L})`,'giu');
   function writtenValue(value){
     const folded=value.toLowerCase().replace(/w/g,'v').replace(/vii+s/g,'viis').replace(new RegExp(repeatSource,'g'),'');
@@ -268,7 +268,11 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       }
       if(pattern===prefix&&(matches.some(m=>m.currency_start===currencyStart)||/^(?:m(?:rg|rk|k)|sch)\b(?!\.)$/i.test(g.currency)))continue;
       let end=match.index+match[0].length,amounts=values.map(v=>/^Suomen\s/i.test(g.currency)&&/^\d{1,3}(?:,\d{3})+$/.test(v)
-        ?v.replaceAll(',',''):decimal(v,/^(?:margani|Suomen\s|krooni(?:ne|se))$/i.test(g.currency)||/^Suomen\s/i.test(g.currency)));
+        ?v.replaceAll(',',''):decimal(v,/^(?:mar(?:ka|ga(?:ni)?)|m(?:rk|rg|k)\.?|krooni(?:ne|se))$/i.test(g.currency)||/^Suomen\s/i.test(g.currency)));
+      // In "marka 49 p." the adjacent number is pennies, never marks,
+      // even if the whole-unit amount is spelled out or OCR could not read it.
+      if(pattern===prefix&&currency==='MARK'&&/^mar(?:ka|ga)$/i.test(g.currency)&&
+          /^\d{1,2}$/.test(g.first)&&new RegExp(String.raw`^${gap}(?:penn\w*|p\.)(?!\p{L})`,'iu').test(shadow.text.slice(end,end+25)))continue;
       let resolvedCurrency=currency;
       const minorTail=['MARK','FIM'].includes(currency)?pennyTail:['RUBLE','RUB'].includes(currency)?kopeckTail:
         currency==='LATS'?santimTail:currency==='X-GBP-LSD'?britishPenceTail:/^(?:krooni?|kr\.?)$/i.test(g.currency)?centTail:null;
@@ -336,7 +340,24 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       const printed=/^[ \t]*(?:\r?\n[ \t]*)?\([ \t]*(kr\.?|mk\.|rub\.?)\s+(\d+(?:[,.]\d{1,2})?)[ \t]*\)/iu.exec(shadow.text.slice(end,end+50));
       const sameUnit=printed&&/^(?:kr|mk|rub)/i.exec(printed[1])[0].toLowerCase()===({KROON:'kr',MARK:'mk',RUBLE:'rub'})[currency];
       if(sameUnit&&Number(printed[2].replace(',','.'))===Number(amount))end+=printed[0].length;
-      matches.push({...historicalRow(match,amount,unit,currency),end,number_texts:[head],validation:'written-currency-amount'});
+      let start=match.index;
+      const before=shadow.text.slice(Math.max(0,start-96),start);
+      const parenthetical=/\(\s*$/u.exec(before);
+      const after=/^\s*\)/u.exec(shadow.text.slice(end,end+16));
+      if(parenthetical&&after){
+        const opening=start-(before.length-parenthetical.index);
+        const repeated=matches.findLast(row=>row.currency===currency&&row.end<=opening&&
+          opening-row.end<=14&&/^[\s.\u2013\u2014-]*$/u.test(shadow.text.slice(row.end,opening))&&
+          row.amounts.length===1&&Number(row.amounts[0])*row.multipliers[0]===Number(amount));
+        if(repeated){start=repeated.start;end+=after[0].length;}
+        else{
+          const ledger=/(?<![\p{L}\p{N}.,])(?<whole>\d{1,3}(?:\.\d{3}){1,3})[ \t]+(?<minor>\d{2})\s*\(\s*$/u.exec(before);
+          if(ledger&&Number(`${ledger.groups.whole.replaceAll('.','')}.${ledger.groups.minor}`)===Number(amount)){
+            start-=before.length-ledger.index;end+=after[0].length;
+          }
+        }
+      }
+      matches.push({...historicalRow(match,amount,unit,currency),start,end,number_texts:[head],validation:'written-currency-amount'});
     }
     if(language==='fi')for(const match of shadow.text.matchAll(finnishColonPrice)){
       const {value,unit}=match.groups;

@@ -22,9 +22,60 @@ def _initials_match(words, acronym):
     )
 
 
+def _organisation_variants(text, entities):
+    """Retain source offsets; only join OCR variants with a unique, repeated anchor."""
+    forms = defaultdict(list)
+    clean = {}
+    kept = []
+    for row in entities:
+        raw = text[row.start:row.end]
+        if row.label == "LOCATION" and raw.casefold().rstrip(".") == "tall" and text[row.start:row.end+1].startswith("Tall."):
+            row = replace(row, canonical_text="Tallinn", raw_label="COUNTRY_CASE_ALIAS")
+        if row.label == _ORGANISATION:
+            surface = re.sub(r"[-=]\s+(?=[a-zõäöü])", "", raw.strip())
+            if len("".join(_WORD.findall(surface))) < 2:
+                continue
+            if len(surface) <= 120 and not row.canonical_text:
+                # Compound spellings are comparison keys, not rewritten evidence.
+                key = "".join(_WORD.findall(surface)).casefold()
+                if not surface.isupper():
+                    key=key.replace("w","v")
+                key = re.sub(r"liitu$|liidu(?:st|le|s)?$", "liit",key)
+                key = re.sub(r"(teataja|kogu|komitee|nõukogu|rahukogu|maapäev)(?:s|st|le|l|a)$",r"\1",key)
+                key = re.sub(r"valitsus(?:e|el|ele|es|est)$","valitsus",key)
+                key = re.sub(r"(ajuti)(?:se(?:le|l)?|ne)(?=valitsus)",r"\1ne",key)
+                key = re.sub(r"asutava(?=kogu)", "asutav",key)
+                forms[key].append(row.start)
+                clean[row.start]=(surface,key)
+        kept.append(row)
+    anchors = defaultdict(set)
+    # Deletion signatures find one-character corruptions without all-pairs comparisons.
+    for key, occurrences in forms.items():
+        if 10 <= len(key) <= 50 and len(occurrences)>=2:
+            for i in range(len(key)):
+                anchors[key[:i]+key[i+1:]].add(key)
+    canonical = {}
+    for key, occurrences in forms.items():
+        name = min((clean[pos][0] for pos in occurrences),
+                   key=lambda s:(len(s),"w" in s.casefold(),s.count(" ")))
+        canonical[key] = name
+    for row in kept:
+        if row.start in clean and row.label == _ORGANISATION:
+            _,key=clean[row.start]
+            if 10 <= len(key) <= 50 and len(forms[key])==1:
+                possible = {k for i in range(len(key)) for k in anchors.get(key[:i]+key[i+1:],())
+                            if k[-6:]==key[-6:] and sum(a!=b for a,b in zip(k,key))==1}
+                if len(possible)==1:
+                    key=possible.pop()
+            if canonical[key]!=text[row.start:row.end]:
+                row=replace(row,canonical_text=canonical[key],raw_label="ORG_SPELLING_LINK")
+        yield row
+
+
 def link_organisation_acronyms(text, entities, language):
     if language != "et":
         return tuple(entities)
+    entities = tuple(_organisation_variants(text, entities))
     definitions = defaultdict(dict)
     for row in entities:
         if row.label != _ORGANISATION or not (match := _PARENTHESIS.match(text, row.end)):

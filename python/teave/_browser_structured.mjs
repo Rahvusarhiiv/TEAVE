@@ -185,7 +185,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const fractionValues={'¼':.25,'½':.5,'¾':.75,'⅓':1/3,'⅔':2/3,'⅛':.125};
   const fraction=Object.keys(fractionValues).join('');
   const fractionalNumber=String.raw`(?:\d{1,8}[ \u00a0]?)?[${fraction}]`;
-  const number=String.raw`(?:${fractionalNumber}|(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{1,3}(?:[,.][ \t]*\d{3})+|\d+)(?:[,.][ \t]*\d{1,2})?)`;
+  const number=String.raw`(?:${fractionalNumber}|(?:\d{1,3}(?:[. \u00a0\u202f]\d{3})+|\d{1,3}(?:[,.][ \t]*\d{3})+|\d+)(?:[,.][ \t]*\d{1,2})?)`;
   const unit=currencies.map(([,pattern])=>`(?:${pattern})`).join('|');
   const scale=scales.map(([,pattern])=>`(?:${pattern})`).join('|');
   const currencyMatchers=currencies.map(([code,pattern])=>[code,new RegExp(`^(?:${pattern})$`,'iu')]);
@@ -205,12 +205,13 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const writtenAmounts=['null','üks','kaks','kolm','neli','viis','kuus','seitse','kaheksa','üheksa'];
   const spelledKroon=new RegExp(String.raw`(?<!\p{L})(?<whole>${writtenAmounts.join('|')})[ \t]+(?<currency>kroon(?:i)?)(?!\p{L})`,'giu');
   const noteValue=String.raw`(?:\d{1,3}(?:\.\d{3}){1,3}|\d{1,12})`;
-  const denominations=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<values>${noteValue}(?:\s*,\s+${noteValue}){1,30}\s+ja\s+${noteValue})\s+(?<currency>margali(?:sed|si|se(?:id|te)?)|Ida[ -]?marga\s+suuruses)(?!\p{L})`,'giu');
+  const denominations=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<values>${noteValue}(?:\s*,\s+${noteValue}){1,30}\s+ja\s+${noteValue})\s+(?<currency>margali(?:sed|si|se(?:id|te)?)|Ida[- ]*marga\s+suuruses)(?!\p{L})`,'giu');
 
   function decimal(value,grouped=false) {
     const compact=value.replace(/[ \u00a0\u202f]/g,'');
     const fractional=fractionValues[compact.at(-1)];
     if(fractional)return String(Number(compact.slice(0,-1))+fractional);
+    if(grouped&&/[ \u00a0\u202f]/.test(value)&&/^\d{1,3}(?:[. \u00a0\u202f]\d{3})+$/.test(value))return compact.replaceAll('.','');
     if(grouped&&/^\d{1,3}(?:\.\d{3}){1,3}$/.test(compact))return compact.replaceAll('.','');
     if(/^\d+[,.]\d{1,2}$/.test(compact))return compact.replace(',','.');
     if(/^\d+$/.test(compact))return compact;
@@ -258,6 +259,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
       const factors=[multiplier(g.firstScale||g.lastScale),...(g.last?[multiplier(g.lastScale)]:[])];
       // A suffix already binds this currency to the preceding amount. Do not
       // steal the same sign for a longer receipt/ticket number on the next line.
+      if(/^kr\.?$/i.test(g.currency)&&/(?:\bnr\.?|\bno\.?|№)\s*\d+[a-z]?\s*,\s*$/i.test(shadow.text.slice(Math.max(0,match.index-28),match.index)))continue;
       const currencyStart=match.index+(pattern===prefix?0:match[0].lastIndexOf(g.currency));
       if(Object.hasOwn(CURRENCY_FAMILIES,currency)){
         const part=shadow.project(currencyStart,currencyStart+g.currency.length);
@@ -301,7 +303,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     }
     const historical=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<whole>\d{1,3}(?:\.\d{3})+|\d{1,8})[ \t]*m\.(?:${pennyTail.source})?(?!\p{L}|\d)`.replace('(?<minor>','(?<pennies>'),'giu');
     const priceCue=/\b(?:alghind|hind|\p{L}*hinn(?:aks|aga)|maksis|maksab|eest|tasuks|[vw]õlga)[ \t:–—-]*$/iu;
-    const minorOnly=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<whole>\d{1,8})${gap}(?<unit>penn(?:i|it|in|isiä)?|p\.)(?!\p{L}|\d)`,'giu');
+    const minorOnly=new RegExp(String.raw`(?<![\p{L}\p{N}.,])(?<whole>(?:\d{1,6}\s+)?1\/2|\d{1,8})${gap}(?<unit>penn(?:i|it|in|isiä)?|p\.)(?!\p{L}|\d)`,'giu');
     const historicalRow=(match,amount,currency_text,currency='MARK')=>({start:match.index,end:match.index+match[0].length,
       kind:'MONEY',source:'local-money-pattern',validation:'historical-minor-unit',currency,currency_text,
       ...(currency==='MARK'&&language==='fi'?{currency_region:'FI'}:{}),
@@ -374,6 +376,10 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     for(const match of shadow.text.matchAll(minorOnly)){
       if(match.groups.unit.toLowerCase()==='p.'&&!priceCue.test(shadow.text.slice(Math.max(0,match.index-42),match.index)))continue;
       if(matches.some(row=>row.start<=match.index&&row.end>=match.index+match[0].length))continue;
+      if(match.groups.whole.endsWith('1/2')){
+        const units=Number(match.groups.whole.slice(0,-3))+.5;
+        matches.push(historicalRow(match,String(units/100),match.groups.unit));continue;
+      }
       const digits=match.groups.whole.padStart(3,'0');
       matches.push(historicalRow(match,`${Number(digits.slice(0,-2))}.${digits.slice(-2)}`,match.groups.unit));
     }
@@ -389,10 +395,13 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
         currency_text:currency,amounts:[value],number_texts:[value],multipliers:[1]});
     }
     for(const match of shadow.text.matchAll(denominations)){
-      const numbers=match.groups.values.match(new RegExp(noteValue,'g'));
-      matches.push({start:match.index,end:match.index+match[0].length,kind:'MONEY',source:'local-money-pattern',
-        validation:'listed-denominations',amount_kind:'denominations',currency:'MARK',currency_text:match.groups.currency,
-        amounts:numbers.map(value=>value.replaceAll('.','')),number_texts:numbers,multipliers:numbers.map(()=>1)});
+      const numbers=[...match.groups.values.matchAll(new RegExp(noteValue,'g'))];
+      for(const token of numbers){
+        const start=match.index+token.index;
+        matches.push({start,end:token===numbers.at(-1)?match.index+match[0].length:start+token[0].length,
+          kind:'MONEY',source:'local-money-pattern',validation:'listed-denominations',currency:'MARK',
+          currency_text:match.groups.currency, amounts:[token[0].replaceAll('.','')],number_texts:[token[0]],multipliers:[1]});
+      }
     }
     if(language==='et'){
       const explicit=[...matches].filter(row=>row.validation==='explicit-currency');
@@ -436,7 +445,8 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     }
     // Prefix/suffix grammars can overlap; one longest source occurrence wins.
     const accepted=[];
-    for(const match of matches.sort((a,b)=>a.start-b.start||b.end-a.end)) {
+    for(const match of matches.sort((a,b)=>a.start-b.start||b.end-a.end||
+        Number(b.validation==='listed-denominations')-Number(a.validation==='listed-denominations'))) {
       const previous=accepted.at(-1);
       if(previous&&previous.end>match.start) {
         if(match.end-match.start>previous.end-previous.start)accepted[accepted.length-1]=match;

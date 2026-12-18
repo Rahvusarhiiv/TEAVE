@@ -53,8 +53,9 @@ _LATVIAN_NUMBERED_STREET = re.compile(
     re.I,
 )
 _ESTONIAN_NUMBERED_STREET = re.compile(
-    rf"(?<!\w)(?P<name>{_NAME})[ \t]+(?P<kind>uul\.?|uulitsa(?:l)?|tn\.?|tänav|t\.|tee)[ \t]+"
-    r"(?:№|N(?:o|r)?\.?)[ \t]*(?P<number>\d{1,5}[a-z]?(?:-\d{1,5}[a-z]?)?)(?!\w)",
+    rf"(?<!\w)(?P<name>{_NAME})[ \t]+(?P<kind>uul\.?|uulitsa(?:l)?|tn\.?|tän(?:a[vw](?:asse|al)?|\.)?|t\.|tee)[ \t]+"
+    r"(?:№|N(?:o|r)?\.?)[ \t]*(?P<number>\d{1,5}[a-z]?(?:-\d{1,5}[a-z]?)?)(?!\w)"
+    r"(?:[ \t]*,?[ \t]+(?:k|kr|k[õo]rt)\.[ \t]*(?P<flat>\d{1,4}(?:-?[a-z])?)(?!\w))?",
     re.I,
 )
 _TOKEN = re.compile(r"[\w’'-]+")
@@ -160,6 +161,18 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
                              canonical_text=" ".join(match[0].split())))
         consumed.update(id(item) for item in witnessed)
 
+    # Archival street corners and unnumbered streets need a witnessed place.
+    corner = rf"(?P<corner>{_NAME} ja {_NAME} (?:uul|tän)\. nurgal)"
+    street = rf"(?P<city>[A-ZÕÄÖÜ][a-zõäöü]+(?:[-=] +[a-zõäöü]+)?), (?P<street>{_NAME}) (?:uulitsal|täna[vw]al)"
+    for match in re.finditer(corner+"|"+street,text):
+        start,end=match.span()
+        witnesses=location_index.overlaps(start,end)
+        if not witnesses or not permitted(start,end):
+            continue
+        canonical=match["corner"] or match["street"]+" tänav, "+re.sub(r"[-=] +","",match["city"])
+        added.append(replace(witnesses[0],start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",canonical_text=canonical))
+        consumed.update(map(id,witnesses))
+
     for match in _ESTONIAN_NUMBERED_STREET.finditer(text):
         start,end=match.span()
         witnessed=location_index.overlaps(*match.span("name"))
@@ -171,9 +184,17 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
             continue
         if locality:
             start=locality.start
+        else:
+            following=location_index.overlaps(end,min(len(text),end+32))
+            locality=next((item for item in following if re.fullmatch(r"\. +",text[end:item.start])
+                           and text[item.start:item.end].endswith(("as","is","us"))),None)
+            if locality:
+                end=locality.end
         if not permitted(start,end):
             continue
         canonical=f'{match["name"]} {"tee" if match["kind"].casefold() in {"t.","tee"} else "tänav"} {match["number"]}'
+        if match["flat"]:
+            canonical+="-"+match["flat"]
         if locality:
             canonical+=f', {text[locality.start:locality.end]}'
         added.append(replace(witnessed[0] if witnessed else locality,start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",

@@ -1004,9 +1004,9 @@ def _estonian_archival_dates(text: str, digits: DigitIndex) -> list[DateSpan]:
 def _estonian_written_calendar_dates(text: str) -> list[DateSpan]:
     """Extract tightly labelled calendar dates written out in Estonian.
 
-    The grammar is intentionally archival and bounded: a written year must
-    begin with *tuhat/ühetuhande*, and both ``aastal`` and ``päeval`` must be
-    present. Parenthesised Arabic repetitions win when supplied by the source.
+    A year-first formula needs both ``aastal`` and ``päeval``. Day-first
+    entries allow a month followed directly by a written cardinal year.
+    Parenthesised Arabic repetitions win when supplied by the source.
     """
 
     number_words = {
@@ -1192,6 +1192,20 @@ def _estonian_written_calendar_dates(text: str) -> list[DateSpan]:
                 time=time_value,
             )
         )
+
+    # Day first: nominative cardinal year after an inflected month.
+    cardinal = {stem+"kümmend": n*10 for n,stem in enumerate(
+        ("kaks","kolm","neli","viis","kuus","seitse","kaheksa","üheksa"),2)}
+    for match in re.finditer(
+        rf"\b({'|'.join(number_words)})\s+({month_pattern})[a-zõäöü]*\s+"
+        rf"tuhat\s+üheksa(?:sada|da)\s+({'|'.join(cardinal)})(?:\s+(üks|kaks|kolm|neli|[vw]iis|kuus|seitse|kaheksa|üheksa))?\b",
+        text,re.I):
+        units = ("","üks","kaks","kolm","neli","viis","kuus","seitse","kaheksa","üheksa")
+        year = 1900 + cardinal[match[3].casefold()] + units.index((match[4] or "").lower().replace("w","v"))
+        normalized = _normalized(year,months[match[2].casefold()],number_words[match[1].casefold()])
+        if normalized:
+            results.append(DateSpan(text=match[0], normalized=normalized, precision="day",
+                                    start=match.start(), end=match.end(), pattern="estonian-written-calendar"))
 
     quoted_months = {
         1: r"jaanuar|januar|jaan",
@@ -2503,8 +2517,20 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         exact_candidates = [s for s in exact_candidates if unclaimed(s)] + explicit_eras
         historical_candidates = [s for s in historical_candidates if unclaimed(s)]
     merged = _merge_exact_and_historical(exact_candidates, historical_candidates)
+    def numeric_row(span):
+        if not re.fullmatch(r"[\d ./,\t]+",span.text) or re.fullmatch(r"\d{1,2}\.?",span.text):
+            return False
+        left,right=text[max(0,span.start-18):span.start],text[span.end:span.end+18]
+        if "/" in span.text and (re.search(r"\d\.$",left) or re.match(r"\.\d",right)):
+            return True  # e.g. the middle of 24.10 / 5.50
+        if re.search(r"\d\s+/\s+\d\s+/\s+\d",span.text):
+            return bool(re.search(r"/\s*$",left) or re.match(r"\s*/",right) or not re.search(r"\d{4}",span.text))
+        return bool(re.search(r"[\d.—][ \t]*/[ \t]*$",left) or re.match(r"[ \t]*/[ \t]*[—.\d]",right))
+    merged=[s for s in merged if not numeric_row(s)]
     if language == "et":
-        merged=[span for span in merged if not re.search(r"§+[ \t]*$",text[max(0,span.start-16):span.start])]
+        merged=[span for span in merged if not (
+            span.precision=="year" and re.match(r"\s*(?:mar[kg]\w*|kroon\w*|rubla\w*|euro\w*|m\.)",text[span.end:span.end+25],re.I))
+            and not re.search(r"§+[ \t]*$",text[max(0,span.start-16):span.start])]
         merged = _estonian_adjacent_date_context(text, reject_roster_dates(text,merged))
         merged = recognize_schedules(text,merged,_ET_MONTH_FORMS)
         merged = _estonian_calendar_context(text,merged)

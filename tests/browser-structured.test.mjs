@@ -4,6 +4,15 @@ import {createStructuredAnalyzer} from '../python/teave/_browser_structured.mjs'
 
 const analyzer=createStructuredAnalyzer(()=>undefined);
 
+test('mixed thousands, fractions and apartment identifiers',()=>{
+  for(const [text,amount] of [['5 000.000 marga','5000000'],['1.000 000 marka','1000000'],
+    ['1/2 penni','0.005'],['2 1/2 penni','0.025']]){
+    const [row]=analyzer.detectMoneySpans(text);
+    assert.deepEqual(row.amounts,[amount]);assert.equal(text.slice(row.start,row.end),text);
+  }
+  assert.deepEqual(analyzer.detectMoneySpans('Tallinnas, Majaka tän. nr. 17, kr. 2, müüakse...'),[]);
+});
+
 test('historical marks and pennies stay one amount, including matching written restatements',()=>{
   const examples=[
     ['nelikümmendwiie\ntuhat kuussada kaheksateist (45.618) marka 49 p.','45618.49'],
@@ -214,10 +223,9 @@ test('historical amounts and note denominations stay distinct from food weights 
   for(const [suffix,tail] of [['margalised','10.000'],['Ida--\nmarga suuruses','25.000']]){
     const text=`📜 50, 100,\n200, 500, 1.000, 5.000 ja ${tail} ${suffix}`;
     const {money,sensitive}=analyzer.recognizeStructured(text);
-    assert.equal(money.length,1);
-    assert.equal(money[0].amount_kind,'denominations');
-    assert.deepEqual(money[0].amounts,['50','100','200','500','1000','5000',tail.replace('.','')]);
-    assert.equal([...text].slice(money[0].start,money[0].end).join(''),text.slice(3));
+    assert.equal(money.length,7);
+    assert.deepEqual(money.flatMap(row=>row.amounts),['50','100','200','500','1000','5000',tail.replace('.','')]);
+    assert.equal([...text].slice(money[0].start,money.at(-1).end).join(''),text.slice(3));
     assert.ok(!sensitive.some(row=>row.kind==='GEO_COORDINATE'));
   }
 });

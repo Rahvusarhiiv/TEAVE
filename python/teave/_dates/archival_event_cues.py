@@ -2,6 +2,7 @@
 import re
 
 ARCHIVAL_CUES = (
+    ("Transaction", "💱", r"\b(?:arve|lasku|rēķins|сч[её]т)(?=\s*(?:nr|nro|№|kuup[äa]ev|päiväys|datums|дата))"),
     ("Deadline", "⏳", r"\b(?:tähtajaga|tähtajaks|tähtaeg|määrä(?:aika\w*|päiv\w*)|termiņ\w*|крайний\s+срок|срок\s+подачи)\b"),
     ("Legal or government decision", "⚖️", r"\b(?:kinnitatud|[vw]alis|vahvistettu|hyväksyttiin|"
         r"apstiprināt\w*|apstiprināja|ievēlēja|утвержд[её]н\w*|избран\w*)\b|\bsead(?=\.)"),
@@ -12,7 +13,7 @@ ARCHIVAL_CUES = (
     ("Conflict", "⚔️", r"\b(?:[vw]äesalgad|[vw]äeosad)[^.!?;]{0,105}?\btungima\b|"
         r"\b(?:sotajouk\w*\s+hyökkä\w*|karaspēks\s+iebruka|войска\s+вторг\w*)\b"),
     ("Media or public presentation", "📰", r"\b(?:[vw]äljaanne\w*|[vw]äljaand[ed]\w*|(?:esimene|teine|kolmas|neljas)\s+trükk|"
-        r"hääle[-\s]*kandja[^.!?;]{0,45}?numbris|teataja\s+nr\.\s*\d+|kuulu(?:-[ \t]*\r?\n[ \t]*)?tas|"
+        r"hääle[-\s]*kandja[^.!?;]{0,45}?numbris|teataja|kuulu(?:-[ \t]*\r?\n[ \t]*)?tas|"
         r"painos\w*|julkaistu|izdevum\w*|publicēts|опубликован\w*|издани[ея])\b"),
     ("Event", "🗓️", r"\b(?:koosolek\w*|kokkukutse\w*|astub(?=[^.!?;]{0,32}\d[^!?;]{0,36}\bkokku)|"
         r"kokou\w*|koollekuts\w*|sapulc\w*|sasauk\w*|заседани\w*|созыв\w*)\b"),

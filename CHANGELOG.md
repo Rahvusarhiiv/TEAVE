@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.11
+
+- Keep numeric table rows and mark amounts out of Estonian dates. Read day-first written dates and classify gazette and invoice cues.
+- Extend source-backed historical street and apartment spans. Group spelling variants conservatively and ignore isolated organisation initials.
+- Browser structured recogniser: read mixed thousands separators, fractional pennies and separate note denominations. Exclude apartment numbers following a house number.
+
 ## 0.2.10
 
 - Add multilingual archival event cues, Estonian historical half-years and

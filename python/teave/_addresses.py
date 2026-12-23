@@ -152,6 +152,17 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
                         and street_name[0] <= item.start < item.end <= street_name[1])
                    and id(item) not in consumed for item in rows)
 
+    # A house number followed by a locality and named administrative unit
+    # is also sufficient evidence for streets without a designator.
+    administrative = rf"\b[A-ZÕÄÖÜŠŽ]{_NAME}[ \t]+{_NUMBER},[ \t]+{_NAME},[ \t]+{_NAME}[ \t]+(?:maakond|vald)(?:,[ \t]+Eesti)?\b"
+    for match in re.finditer(administrative,text):
+        start,end=match.span()
+        witnessed=location_index.overlaps(start,end)
+        if witnessed and permitted(start,end):
+            added.append(replace(witnessed[0],start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",
+                                 canonical_text=" ".join(match[0].split())))
+            consumed.update(id(item) for item in witnessed)
+
     for match in _LATVIAN_NUMBERED_STREET.finditer(text):
         start,end=match.span()
         witnessed=location_index.overlaps(start,end)

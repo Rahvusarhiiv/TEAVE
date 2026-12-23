@@ -12,7 +12,7 @@ from teave.browser import (BrowserAnalyzer, classify_date_cue, date_month_mask_r
     ("et", "xlm-roberta-ner", "paulpall/roberta-large-ner-onnx", "argmax", None),
     ("lv", "xlm-roberta-ner", "paulpall/roberta-large-ner-onnx", "argmax", None),
     ("fi", "finbert-ner", "Kansallisarkisto/finbert-ner", "argmax", "onnx/provenance.json"),
-    ("ru", "rapido-ner", "paulpall/rapido-ner-entity-onnx", "crf", None),
+    ("ru", "rapido-ner", "pierre-tassel/rapido-ner-entity", "crf", "onnx/provenance.json"),
 ])
 def test_browser_selects_pinned_fp32_checkpoint(language, folder, repo, decoder, provenance_file):
     async def infer(request):

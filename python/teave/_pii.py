@@ -56,6 +56,21 @@ def _result(text: str, language: Language, raw: list[_NativeRow]) -> tuple[PIISp
     spans = [*books]
     for row in raw:
         start,end,label,_ = row
+        if label == "URL":
+            # Keep raw offsets, including the wrap, for redaction.
+            stop = min(len(text), start+2048)
+            if text[end:end+1] == "." and text[end-1:end] != ".":
+                end += 1
+            for _ in range(4):
+                if text[end-1]=="." and not re.search(r"(?i)(?:^|//)www\.$",text[start:end]) and not re.match(
+                        r"(?i)\s*(?:ee|fi|lv|ru|com|org|net|eu|edu|gov|io|uk|de|fr|se|no)\b",text[end:stop]):
+                    break
+                tail = re.match(r"[-./][ \t]*\r?\n[ \t]*\w[^\s<>\"]*",text[end-1:stop])
+                if not tail:
+                    break
+                end += len(tail[0].rstrip(".,;!?)]}"))-1
+            end = max(row[1], start+len(text[start:end].rstrip(".")))
+            row = (start,end,label,row[3])
         if book_index.any_overlap(start,end):
             continue
         networks = payment_card_networks(text[start:end]) if label=="CREDIT_CARD" else ()

@@ -36,13 +36,13 @@ _FIN = _Model(
     _Artifact("pytorch_model.bin", 495859501, "5943ca1bb7761d14faebd641001c4f50fa2b54e81c8d8dec4f32ba7a1f701c5b"),
 )
 RAPIDO_ONNX = _Model(
-    "paulpall/rapido-ner-entity-onnx", "47500b07d7b97097456b4bcdf83576af1de16354",
-    _Artifact("config.json", 916, "861d4871186ef26468664924a77b0537e192dbd4"),
+    "pierre-tassel/rapido-ner-entity", "e8a677fe791ba5ac89bfc811338641aa322295dc",
+    _Artifact("onnx/config.json", 916, "861d4871186ef26468664924a77b0537e192dbd4"),
     _Artifact("tokenizer.json", 17082734, "3a56def25aa40facc030ea8b0b87f3688e4b3c39eb8b45d5702b3a1300fe2a20"),
     _Artifact("onnx/model.onnx", 4628649, "ccbf3c356d2e164e967314608af8fc0d3d1d0ba0c1b4dd124e287eb5bf47619d"),
     (
         _Artifact("onnx/model.onnx_data", 1221494812, "d19c6a5f5fac73cc37fa4eae0188bf5803e98f3b747f7e4ce7e6c4aee89e38d1"),
-        _Artifact("crf.json", 1674, "f8088b35d17fe39a474f74cd7359e9c524791a83"),
+        _Artifact("onnx/crf.json", 1674, "f8088b35d17fe39a474f74cd7359e9c524791a83"),
     ),
 )
 MODELS = {"et": _XLM, "fi": _FIN, "lv": _XLM, "ru": RAPIDO_ONNX}

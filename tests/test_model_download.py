@@ -54,9 +54,9 @@ def test_modified_weights_are_rejected(tmp_path):
 def test_rapido_prepares_verified_graph_external_weights_and_crf_in_one_snapshot(tmp_path, monkeypatch):
     hub = pytest.importorskip("huggingface_hub")
     pinned = _models.MODELS["ru"]
-    assert pinned.repo == "paulpall/rapido-ner-entity-onnx"
+    assert pinned.repo == "pierre-tassel/rapido-ner-entity"
     assert len(pinned.revision) == 40
-    assert {row.filename for row in pinned.extra_artifacts} == {"onnx/model.onnx_data", "crf.json"}
+    assert {row.filename for row in pinned.extra_artifacts} == {"onnx/model.onnx_data", "onnx/crf.json"}
     artifacts = []
     for row in (pinned.config, pinned.tokenizer, pinned.weights, *pinned.extra_artifacts):
         data = row.filename.encode()

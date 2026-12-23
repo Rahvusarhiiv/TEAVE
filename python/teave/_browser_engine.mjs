@@ -15,7 +15,7 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
     return base;
   }
   const override=modelBase ? checkedBase(modelBase) : null;
-  let activeBase, activeId;
+  let activeBase, activeId, nestedMetadata;
   const prefix='/__teave_models__/';
   env.allowLocalModels=true;
   env.allowRemoteModels=false;
@@ -32,7 +32,8 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
     if (!match || match[1]!==activeId || !activeBase) {
       throw new Error('Invalid FP32 model asset');
     }
-    return fetch(new URL(match[2],activeBase),{method:'GET',credentials:'omit',referrerPolicy:'no-referrer',signal:options?.signal});
+    const path=nestedMetadata && ['config.json','crf.json'].includes(match[2]) ? 'onnx/'+match[2] : match[2];
+    return fetch(new URL(path,activeBase),{method:'GET',credentials:'omit',referrerPolicy:'no-referrer',signal:options?.signal});
   };
   const wasm=env.backends.onnx.wasm;
   wasm.wasmPaths=wasmPaths;
@@ -55,6 +56,7 @@ export function createBrowserEngine(runtime, {modelBase, wasmPaths, emit = ()=>{
     const started=performance.now();
     if (!model) {
       activeId=spec.id;
+      nestedMetadata=!override && spec.decoder==='crf' && spec.provenance_file==='onnx/provenance.json';
       activeBase=override ? new URL(`${spec.id}/`,override) : checkedBase(spec.asset_url);
       emit(`Loading ${spec.source} · FP32`,.16);
       let response;

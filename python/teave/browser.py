@@ -61,7 +61,7 @@ def model_spec(language: Language) -> dict[str, str | int]:
         # Both routes use the same data-only graph and trained CRF.
         return {"id": _FOLDERS[language], "source": "pierre-tassel/rapido-ner-entity",
                 "revision": "f25efde00c476f568b4177da1ed1ad0a81189136",
-                "tokenizer": "sentencepiece", "decoder": "crf", "labels": 7, "asset_url": export}
+                "tokenizer": "sentencepiece", "decoder": "crf", "provenance_file": "onnx/provenance.json", "labels": 7, "asset_url": export}
     model = MODELS[language]
     spec: dict[str, str | int] = {
         "id": _FOLDERS[language], "source": model.repo, "revision": model.revision,

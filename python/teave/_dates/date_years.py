@@ -64,7 +64,7 @@ def _year_patterns(language: str) -> tuple[re.Pattern, ...]:
         # Academic and financial year labels license a slash period, not a
         # generic fraction or unrelated adjacent number.
         range_suffix = (rf"(?P<suffix>{YEAR_SEPARATOR}(?:{suffix_word}"
-                        rf"|õpp?eaasta\w*|majandus(?:lik|lise|likul|lises|-{YEAR_GAP}lise){YEAR_GAP}aasta\w*)(?!\w))?")
+                        rf"|õpp?eaasta\w*|majandus(?:(?:lik|lise|likul|lises|-{YEAR_GAP}lise){YEAR_GAP})?aasta\w*)(?!\w))?")
         enumeration_separator = rf"(?:{enumeration_separator}|\.[ \t]*\r?\n[ \t]*)"
     patterns = (
         rf"{word}{YEAR_GAP}(?P<year>{YEAR_NUMBER})(?!\w)\.?",

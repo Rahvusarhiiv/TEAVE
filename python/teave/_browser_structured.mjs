@@ -58,6 +58,11 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     {pattern:/(?<!:\d[,.])(?<!:\d{2}[,.])(?<=\d[,.])[ \t]+(?=\d{1,2}(?!\d|[.,]\d))/g,edit:m=>({length:m[0].length,value:''})},
   ];
   const domainRepairs=[
+    // Drop a discretionary host hyphen; preserve path separators and slugs.
+    {pattern:/\b(?:https?:\/\/|www\.)[\p{L}\p{N}.-]*(-[ \t]*\r?\n[ \t]*)(?=[\p{L}\p{N}-]+\.)/giu,
+      edit:m=>({offset:m[0].length-m[1].length,length:m[1].length,value:''})},
+    {pattern:/\b(?:(?:https?:\/\/)?www\.|(?:https?:\/\/|www\.)[^\s<>"]{1,2048}[-/])([ \t]*\r?\n[ \t]*)(?=[\p{L}\p{N}])/giu,
+      edit:m=>({offset:m[0].length-m[1].length,length:m[1].length,value:''})},
     {pattern:/(?:https?:\/\/|www\.)[\p{L}\p{N}.-]{1,253}\.([ \t]*\r?\n[ \t]*)(?:ee|fi|lv|ru|com|org|net|eu|edu|gov|io|uk|de|fr|se|no)(?![\p{L}\p{N}-])/giu,
       edit:m=>({offset:m[0].indexOf(m[1]),length:m[1].length,value:''})},
   ];
@@ -255,6 +260,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     for(const pattern of [suffix,prefix])for(const match of shadow.text.matchAll(new RegExp(pattern.source,pattern.flags))) {
       const g=match.groups;
       const currency=g.currency==='RUB'?'RUB':currencyMatchers.find(([,pattern])=>pattern.test(g.currency))?.[0];
+      if(currency==='LATS' && /^LS\d/.test(match[0]))continue;
       const values=[g.first,...(g.last?[g.last]:[])];
       const factors=[multiplier(g.firstScale||g.lastScale),...(g.last?[multiplier(g.lastScale)]:[])];
       // A suffix already binds this currency to the preceding amount. Do not
@@ -541,6 +547,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     // Bare domains: an explicit public-looking suffix, not common file types.
     for(const match of urlShadow.text.matchAll(/(?<![\p{L}\p{N}@._-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+(?:ee|fi|lv|ru|com|org|net|eu|edu|gov|io|uk|de|fr|se|no)(?![\p{L}\p{N}-])(?:\/[^\s<>"\u0000-\u001f]*)?/giu)) {
       const value=trimURL(match[0]);
+      if(/\.NET$/u.test(value)&&/^[ \t]+(?:arendaj|developer|framework|runtime)/iu.test(urlShadow.text.slice(match.index+value.length)))continue;
       try{if(new URL('https://'+value).hostname)addURL(match.index,value);}catch{}
     }
     const ipContext=(value,start)=>{

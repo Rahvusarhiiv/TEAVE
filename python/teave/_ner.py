@@ -249,8 +249,9 @@ def _load_onnx(backend: _WindowedNER, folder: Path, np: Any, ort: Any, *, thread
     model = folder / "onnx/model.onnx"
     if not model.is_file():
         raise FileNotFoundError(f"Expected a local full-precision ONNX model: {model}")
-    config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
-    crf_path = folder / "crf.json"
+    metadata = model.parent if (model.parent / "crf.json").is_file() else folder
+    config = json.loads((metadata / "config.json").read_text(encoding="utf-8"))
+    crf_path = metadata / "crf.json"
     crf = json.loads(crf_path.read_text(encoding="utf-8")) if crf_path.is_file() else None
     if require_crf and crf is None:
         raise FileNotFoundError(f"Expected trained Rapido CRF scores: {crf_path}")

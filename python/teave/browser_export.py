@@ -71,9 +71,13 @@ def fetch_rapido_bundle(target: Path, cache_dir: Path | None, *, local_only=Fals
         stage = Path(temp) / "assets"
         (stage / "onnx").mkdir(parents=True)
         for artifact in required:
-            copyfile(snapshot / artifact.filename, stage / artifact.filename)
+            destination = Path(artifact.filename)
+            if destination.suffix == ".json":
+                destination = Path(destination.name)
+            copyfile(snapshot / artifact.filename, stage / destination)
         for filename in ('tokenizer_config.json', 'provenance.json', 'LICENSE', 'README.md'):
-            path = hf_hub_download(model.repo, filename, revision=model.revision, cache_dir=cache_dir,
+            remote = filename if filename == "tokenizer_config.json" else "onnx/" + filename
+            path = hf_hub_download(model.repo, remote, revision=model.revision, cache_dir=cache_dir,
                                    local_files_only=local_only, token=False, endpoint="https://huggingface.co")
             copyfile(path, stage / filename)
         spec = model_spec("ru")

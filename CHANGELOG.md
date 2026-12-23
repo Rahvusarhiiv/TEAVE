@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.12
+
+- Use the pinned upstream Rapido ONNX and CRF export for Russian.
+- Compare Estonian case variants against witnessed organisation names instead of a list of institutions.
+- Join administrative address tails, financial years, month ranges and wrapped URLs. Reduce product-code and .NET false positives.
+
 ## 0.2.11
 
 - Keep numeric table rows and mark amounts out of Estonian dates. Read day-first written dates and classify gazette and invoice cues.

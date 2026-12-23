@@ -64,7 +64,7 @@ anonymisation.
 | --- | --- | --- |
 | Estonian, Latvian | PyTorch | [XLM-RoBERTa Large NER](https://huggingface.co/51la5/roberta-large-NER), 2.25 GB shared |
 | Finnish | PyTorch | [FinBERT NER](https://huggingface.co/Kansallisarkisto/finbert-ner), 497 MB |
-| Russian | ONNX Runtime + trained CRF | [Rapido NER FP32 ONNX](https://huggingface.co/paulpall/rapido-ner-entity-onnx), 1.24 GB |
+| Russian | ONNX Runtime + trained CRF | [Rapido NER FP32 ONNX](https://huggingface.co/pierre-tassel/rapido-ner-entity), 1.24 GB |
 
 Model weights are not bundled in the wheel. The default backend downloads only
 the selected pinned public files, verifies their checksums and reuses the Hub

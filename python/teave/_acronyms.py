@@ -22,6 +22,28 @@ def _initials_match(words, acronym):
     )
 
 
+def _case_keys(words):
+    """Propose stems, but never invent a canonical spelling from a suffix."""
+    for i,word in enumerate(words):
+        stems = set()
+        for ending in ("sse","s","st","le","l","lt","ks","ni","na","ta","ga","t",""):
+            if not word.endswith(ending):
+                continue
+            stem = word.removesuffix(ending)
+            if len(stem) < 4:
+                continue
+            stems.add(stem)
+            # Genitive vowel, weak grade d/t, -us : -use, -ne : -se.
+            if stem.endswith(("a","e","i","u")):
+                stems.add(stem[:-1])
+            if stem.endswith("du"):
+                stems.add(stem[:-2]+"t")
+            if stem.endswith("se"):
+                stems.add(stem[:-2]+"ne")
+        for stem in stems:
+            yield "".join((*words[:i],stem,*words[i+1:]))
+
+
 def _organisation_variants(text, entities):
     """Retain source offsets; only join OCR variants with a unique, repeated anchor."""
     forms = defaultdict(list)
@@ -40,14 +62,21 @@ def _organisation_variants(text, entities):
                 key = "".join(_WORD.findall(surface)).casefold()
                 if not surface.isupper():
                     key=key.replace("w","v")
-                key = re.sub(r"liitu$|liidu(?:st|le|s)?$", "liit",key)
-                key = re.sub(r"(teataja|kogu|komitee|nõukogu|rahukogu|maapäev)(?:s|st|le|l|a)$",r"\1",key)
-                key = re.sub(r"valitsus(?:e|el|ele|es|est)$","valitsus",key)
-                key = re.sub(r"(ajuti)(?:se(?:le|l)?|ne)(?=valitsus)",r"\1ne",key)
-                key = re.sub(r"asutava(?=kogu)", "asutav",key)
                 forms[key].append(row.start)
                 clean[row.start]=(surface,key)
         kept.append(row)
+    observed = set(forms)
+    for key in sorted(observed, key=lambda k: (len(k), k), reverse=True):
+        surface = clean[forms[key][0]][0]
+        if surface.isupper() or len(key)<6:
+            continue
+        words = _WORD.findall(surface.casefold().replace("w","v"))
+        candidates = {k for k in _case_keys(words) if k in forms and k != key}
+        if len(candidates)==1:
+            target = candidates.pop()
+            for pos in forms.pop(key):
+                forms[target].append(pos)
+                clean[pos]=(clean[pos][0],target)
     anchors = defaultdict(set)
     # Deletion signatures find one-character corruptions without all-pairs comparisons.
     for key, occurrences in forms.items():

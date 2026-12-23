@@ -406,7 +406,8 @@ def _named_dates(text: str, language: str, digits: DigitIndex) -> list[DateSpan]
         # DAY, not a short year ("27 February, 27 March"). Reject that reading
         # before matching, so finditer can still see the following date.
         next_month = "|".join(root for _, root in MONTH_ROOTS.get(language, []))
-        short_year_guard = rf"(?![ \t\r\n]+(?:{next_month})[{alphabet}]*(?![{alphabet}]))"
+        # A following ordinal can have a dot and wrap before the month.
+        short_year_guard = rf"(?!(?:\.\s*|\s+)(?:{next_month})[{alphabet}]*(?![{alphabet}]))"
         year_value = (rf"\d{{4}}(?!\d)|\d{{2}}(?!\d){short_year_guard}" if language == "et"
                       else r"(?:1\d{3}|20\d{2}|21\d{2})(?!\d)")
         day_punctuation = r"(?:\.[’']?|[’']\.)?" if language == "et" else r"\.?"

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.13
+
+- Keep the next numbered day in Estonian calendar lists from being read as a two-digit year, including wrapped ordinals.
+
 ## 0.2.12
 
 - Use the pinned upstream Rapido ONNX and CRF export for Russian.

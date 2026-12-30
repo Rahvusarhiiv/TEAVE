@@ -4,6 +4,19 @@ import {createStructuredAnalyzer} from '../python/teave/_browser_structured.mjs'
 
 const analyzer=createStructuredAnalyzer(()=>undefined);
 
+test('alternative amounts are separate but kuni shares the scale and currency',()=>{
+  const amounts=text=>analyzer.detectMoneySpans(text,{language:'et'});
+  const s='50 000, 100 000 või 500 000 dollarit aastas?';
+  const rows=amounts(s);
+  assert.deepEqual(rows.map(r=>s.slice(r.start,r.end)),['50 000','100 000','500 000 dollarit']);
+  assert.deepEqual(rows.map(r=>r.amounts[0]),['50000','100000','500000']);
+  assert.ok(rows.every(r=>r.currency==='DOLLAR'));
+  const range=amounts('11 kuni 13 miljardit dollarit');
+  assert.equal(range.length,1);
+  assert.deepEqual(range[0].amounts,['11','13']);
+  assert.deepEqual(range[0].multipliers,[1e9,1e9]);
+});
+
 test('mixed thousands, fractions and apartment identifiers',()=>{
   for(const [text,amount] of [['5 000.000 marga','5000000'],['1.000 000 marka','1000000'],
     ['1/2 penni','0.005'],['2 1/2 penni','0.025']]){

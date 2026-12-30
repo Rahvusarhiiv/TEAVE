@@ -195,7 +195,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   const scale=scales.map(([,pattern])=>`(?:${pattern})`).join('|');
   const currencyMatchers=currencies.map(([code,pattern])=>[code,new RegExp(`^(?:${pattern})$`,'iu')]);
   const scaleMatchers=scales.map(([value,pattern])=>[value,new RegExp(`^(?:${pattern})$`,'iu')]);
-  const quantity=String.raw`(?<first>${number})(?:${gap}(?<firstScale>${scale})(?!\p{L}))?(?:${gap}[–—-]${gap}(?<last>${number})(?:${gap}(?<lastScale>${scale})(?!\p{L}))?)?`;
+  const quantity=String.raw`(?<first>${number})(?:${gap}(?<firstScale>${scale})(?!\p{L}))?(?:${gap}(?:[–—-]|(?<=\s)kuni(?=\s))${gap}(?<last>${number})(?:${gap}(?<lastScale>${scale})(?!\p{L}))?)?`;
   const suffix=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])${quantity}(?:\.[–-]?(?=\s))?${gap}(?:-(?=(?:rubl|marg)ali))?(?<currency>${unit})(?![\p{L}\p{N}])`,'giu');
   const prefix=new RegExp(String.raw`(?<![\p{L}\p{N}])(?<currency>${unit})(?!\p{L})${gap}${quantity}(?:\.[–-](?!\d))?(?![\p{L}\p{N}]|[,.][ \t]*\d)`,'giu');
   const pennyTail=new RegExp(String.raw`${gap}(?<minor>\d{1,2})${gap}(?:penn(?:i|it|in|isiä)?|p\.)(?!\p{L})`,'iyu');
@@ -417,8 +417,21 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
           source:'local-money-pattern',validation:'shared-currency',currency:code,currency_text:unit,
           amounts:[amount],multipliers:[mult],number_texts:[value]});
       };
+      const alternative=new RegExp(String.raw`(?<![\p{L}\p{N}.,:])(?<value>${number})(?:,\s+|\s+või\s+)$`,'iu');
       for(const row of explicit){
         if(row.amounts.length!==1)continue;
+        // Walk back only from an explicit final currency and an alternative
+        // conjunction, so ordinary comma-separated figures stay untouched.
+        let boundary=row.start;
+        if(/\s+või\s+$/iu.test(shadow.text.slice(Math.max(0,boundary-16),boundary))){
+          for(let n=0;n<30;n++){
+            const prior=alternative.exec(shadow.text.slice(Math.max(0,boundary-64),boundary));
+            if(!prior)break;
+            boundary-=prior[0].length;
+            const value=prior.groups.value;
+            shared({index:boundary,0:value},value,row.currency,row.currency_text,row.multipliers[0]);
+          }
+        }
         const tail=shadow.text.slice(row.end,row.end+140);
         for(const m of tail.matchAll(implicitMagnitude)){
           if(!/^(?:[^.!?\n]{0,20},[^.!?\n]{0,85}|[ \t]*\))$/u.test(tail.slice(0,m.index))||

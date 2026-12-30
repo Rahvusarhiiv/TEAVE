@@ -1599,28 +1599,44 @@ def _decade_part(value):
     return 0,9
 
 
-_CENTURY_NUMBER = r"(?:[1-9]|1\d|2[0-2])"
+_ROMAN_CENTURIES = {prefix + suffix: decade + unit
+                    for prefix, decade in (("", 0), ("X", 10), ("XX", 20))
+                    for unit, suffix in enumerate(("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"))
+                    if 1 <= decade + unit <= 22}
+_CENTURY_NUMBER = r"(?:[1-9]|1\d|2[0-2])\.|(?-i:[IVX]{1,5})\.?"
 _CENTURY = re.compile(
-    rf"(?<![\w.-])(?P<first>{_CENTURY_NUMBER})\."
-    rf"(?:\s*[–—-]\s*(?P<last>{_CENTURY_NUMBER})\.)?"
-    r"\s+sajand(?:i(?:l|s|st|le|ni|ks|ga|te(?:l|st)?)?)?\b"
-    r"(?:[ \t]+(?P<qualifier>alg(?:ul|uses|usest)|keskel|lõp(?:ul|us|ust))\b)?",
+    rf"(?<![\w.-])(?P<first>{_CENTURY_NUMBER})"
+    rf"(?:\s*[–—-]\s*(?P<last>{_CENTURY_NUMBER}))?"
+    r"\s+sajand(?:i(?:l|s|sse|st|le|ni|ks|ga|te(?:l|st)?)?)?\b"
+    r"(?:[ \t]+(?P<qualifier>alg(?:ul|uses|usest)|keskel|lõp(?:ul|us|ust)|(?:esimese|teise)(?:st|l)?\s+poole(?:st|l)?)\b)?",
     re.I,
 )
 
 
 def _estonian_centuries(text: str) -> list[DateSpan]:
+    def number(token):
+        token = token.rstrip('.')
+        return int(token) if token.isdigit() else _ROMAN_CENTURIES.get(token)
+
     spans = []
     for match in _CENTURY.finditer(text):
-        first, last = int(match['first']), int(match['last'] or match['first'])
+        first, last = number(match['first']), number(match['last'] or match['first'])
+        if not first or not last:
+            continue
         if first > last or re.match(r"[ \t]+(?:e\.?[ \t]*(?:Kr\b|m\.?[ \t]*a\b)|BCE\b|BC\b)",
                                     text[match.end():match.end()+20], re.I):
             continue
         qualifier = match['qualifier']
         note = ("Century bounds only; the source's qualifier does not specify a year."
                 if qualifier else "Century bounds; the source does not specify an exact year.")
-        spans.append(DateSpan(match[0], f'{(first-1)*100+1:04d}', 'year', match.start(), match.end(),
-                              'century', range_end=f'{last*100:04d}', temporal_note=note))
+        low, high = (first-1)*100+1, last*100
+        if first == last and qualifier:
+            if qualifier.casefold().startswith("teise"):
+                low += 50
+            elif qualifier.casefold().startswith("esimese"):
+                high -= 50
+        spans.append(DateSpan(match[0], f'{low:04d}', 'year', match.start(), match.end(),
+                              'century', range_end=f'{high:04d}', temporal_note=note))
     return spans
 
 
@@ -1999,8 +2015,8 @@ def _estonian_periods_with_shared_fields(text: str) -> list[DateSpan]:
             spans.append(DateSpan(m[0],f"{m['year']}-{first:02}","month",*m.span(),"estonian-year-month-period",
                                   range_end=f"{m['year']}-{last:02}",
                                   temporal_note="Shared year; a slash may indicate alternatives." if "/" in m[0] else ""))
-    for m in re.finditer(rf"(?i)\b(?P<season>kevadel|suvel|sügisel|talvel)[ \t]+(?P<year>{YEAR_NUMBER})(?!\w)",text):
-        start,end={"kevadel":(3,5),"suvel":(6,8),"sügisel":(9,11),"talvel":(12,2)}[m["season"].casefold()]
+    for m in re.finditer(rf"(?i)\b(?P<season>kevad(?:el)?|suvi|suvel|sügis(?:el)?|talv(?:el)?)[ \t]+(?P<year>{YEAR_NUMBER})(?!\w)",text):
+        start,end={"kev":(3,5),"suv":(6,8),"süg":(9,11),"tal":(12,2)}[m["season"][:3].casefold()]
         year=int(m["year"])
         spans.append(DateSpan(m[0],f"{year:04}-{start:02}","month",*m.span(),"estonian-season-duration",
                               range_end=f"{year+(start>end):04}-{end:02}",temporal_note="Approximate season."))
@@ -2529,6 +2545,11 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         return bool(re.search(r"[\d.—][ \t]*/[ \t]*$",left) or re.match(r"[ \t]*/[ \t]*[—.\d]",right))
     merged=[s for s in merged if not numeric_row(s)]
     if language == "et":
+        # A cardinal duration or an explicit age is not a calendar year.
+        merged=[s for s in merged if not (s.precision=="year" and
+                (re.fullmatch(r"\d{4}\s+aastat", s.text, re.I) or
+                 re.fullmatch(r"\d{4}\s+aasta", s.text, re.I) and
+                 re.match(r"\s+van(?:u|a)", text[s.end:s.end+20], re.I)))]
         merged=[span for span in merged if not (
             span.precision=="year" and re.match(r"\s*(?:mar[kg]\w*|kroon\w*|rubla\w*|euro\w*|m\.)",text[span.end:span.end+25],re.I))
             and not re.search(r"§+[ \t]*$",text[max(0,span.start-16):span.start])]

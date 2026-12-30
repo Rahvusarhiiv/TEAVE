@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.14
+
+- Parse grouped BCE years, Roman centuries, half centuries and standalone Estonian seasons. Distinguish ages from calendar years.
+- Recognise numbered Estonian street abbreviations and postal headers with a blank line.
+- Browser money extraction handles alternative sums and shared scales across “kuni” ranges.
+
 ## 0.2.13
 
 - Keep the next numbered day in Estonian calendar lists from being read as a two-digit year, including wrapped ordinals.

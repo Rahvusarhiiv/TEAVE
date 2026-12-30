@@ -54,7 +54,7 @@ _LATVIAN_NUMBERED_STREET = re.compile(
 )
 _ESTONIAN_NUMBERED_STREET = re.compile(
     rf"(?<!\w)(?P<name>{_NAME})[ \t]+(?P<kind>uul\.?|uulitsa(?:l)?|tn\.?|tän(?:a[vw](?:asse|al)?|\.)?|t\.|tee)[ \t]+"
-    r"(?:№|N(?:o|r)?\.?)[ \t]*(?P<number>\d{1,5}[a-z]?(?:-\d{1,5}[a-z]?)?)(?!\w)"
+    r"(?:(?P<marker>№|N(?:o|r)?\.?)[ \t]*)?(?P<number>\d{1,5}[a-z]?(?:-\d{1,5}[a-z]?)?)(?!\w)"
     r"(?:[ \t]*,?[ \t]+(?:k|kr|k[õo]rt)\.[ \t]*(?P<flat>\d{1,4}(?:-?[a-z])?)(?!\w))?",
     re.I,
 )
@@ -185,15 +185,26 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
         consumed.update(map(id,witnesses))
 
     for match in _ESTONIAN_NUMBERED_STREET.finditer(text):
+        if not match["marker"] and match["kind"].casefold()!="t.":
+            continue
         start,end=match.span()
         witnessed=location_index.overlaps(*match.span("name"))
         nearby=location_index.overlaps(max(0,start-48),start)
+        # A postal code + locality followed by a numbered street is strong
+        # enough to cross one blank line. Do not join arbitrary paragraphs.
+        header=re.search(r"(?m)^[ \t]*(?P<code>\d{5})[ \t]+(?P<town>[^\W\d_]+)[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*$",
+                         text[max(0,start-64):start])
         locality=next((item for item in reversed(nearby)
                        if item.end<=start and _locality(text[item.start:item.end])
                        and re.fullmatch(r"(?:(?:[ \t]+(?:ale[wv]is|alevikus|linnas|vallas))?[ \t]*,[ \t]*|[ \t]+)",text[item.end:start],re.I)),None)
+        if header:
+            town_start=max(0,start-64)+header.start("town")
+            locality=next((p for p in nearby if p.start<=town_start<p.end),None)
         if not witnessed and not locality:
             continue
-        if locality:
+        if header and locality:
+            start=max(0,start-64)+header.start("code")
+        elif locality:
             start=locality.start
         else:
             following=location_index.overlaps(end,min(len(text),end+32))
@@ -207,7 +218,7 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
         if match["flat"]:
             canonical+="-"+match["flat"]
         if locality:
-            canonical+=f', {text[locality.start:locality.end]}'
+            canonical+=', '+(header["code"]+' '+header["town"] if header else text[locality.start:locality.end])
         added.append(replace(witnessed[0] if witnessed else locality,start=start,end=end,raw_label="ADDRESS_RECONSTRUCTION",
                              canonical_text=canonical))
         consumed.update(id(item) for item in location_index.overlaps(start,end))

@@ -5,6 +5,15 @@ import pytest
 from teave import DateSpan, EntitySpan, combine_address_spans
 
 
+@pytest.mark.parametrize("text,street,canonical", [
+    ("Tallinn, Laki t. 26", "Laki", "Laki tee 26, Tallinn"),
+    ("10146 Tallinn\n\nHarju t. 1", "Harju", "Harju tee 1, 10146 Tallinn"),
+])
+def test_short_street_designator(text,street,canonical):
+    row, = combine_address_spans(text,entities(text,("Tallinn",street)))
+    assert (row.start,row.end,row.canonical_text)==(0,len(text),canonical)
+
+
 def entities(source, names, label="LOCATION"):
     return [EntitySpan(match.start(),match.end(),label,.9,"B-LOC")
             for name in names for match in re.finditer(re.escape(name),source)]

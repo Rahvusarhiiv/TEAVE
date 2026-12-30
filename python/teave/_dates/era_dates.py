@@ -5,16 +5,18 @@ import re
 from .schemas import DateSpan
 
 ERA = r"(?:e\.?\s*Kr\.?|e\.[ \t]*m\.?[ \t]*a\.?|e[ \t]+m\.?[ \t]*a\.?|BCE|BC|eaa\.?|p\.?\s*m\.?\s*ē\.?|до\s+н\.?\s*э\.?)"
+_ERA_YEAR = r"[1-9]\d{0,2}[ \u00a0\u202f]\d{3}|[1-9]\d{0,5}"
 _BCE = re.compile(
     rf"(?<![\w-])(?:(?:aastast|aastal|aastani|aasta|umbkaudu|umbes)\s+)*"
-    rf"(?P<first>[1-9]\d{{0,3}})(?:\s*[–—-]\s*(?P<last>[1-9]\d{{0,3}}))?"
+    rf"(?P<first>{_ERA_YEAR})(?:\s*[–—-]\s*(?P<last>{_ERA_YEAR}))?"
     rf"\s*(?:aastat?\s+)?{ERA}(?!\w)", re.I)
 
 
 def era_dates(text):
     results = []
     for match in _BCE.finditer(text):
-        first, last = int(match['first']), int(match['last']) if match['last'] else None
+        first = int(''.join(match['first'].split()))
+        last = int(''.join(match['last'].split())) if match['last'] else None
         if last is not None and last > first:
             continue  # BCE years count down towards the common era.
         results.append(DateSpan(match[0], f'-{first:04d}', 'year', match.start(), match.end(),

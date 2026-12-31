@@ -17,6 +17,7 @@ from . import Analysis, Task, combine_address_spans, recognize_pii
 from ._browser_accelerator import browser_accelerator
 from ._dates.dates import extract_dates
 from ._pii import _result as finish_pii
+from ._spacing import matching_text
 from ._language import Language, language_candidates, resolve_language
 from ._models import MODELS, RAPIDO_ONNX
 from ._ner import EntitySpan, _LABELS
@@ -127,6 +128,8 @@ class BrowserAnalyzer:
         if device not in {"wasm", "webgpu"} or type(threads) is not int or not 1 <= threads <= 32:
             raise ValueError("Invalid browser device or thread count")
         lang = resolve_language(text, language)
+        original = text
+        text = matching_text(text)
         execution = None
         entities = ()
         if "ner" in selected:
@@ -172,7 +175,7 @@ class BrowserAnalyzer:
                          "source_revision": spec["revision"], "fallback_reason": "WebGPU unavailable" if fallback else ""}
         if progress and "datetime" in selected:
             progress("Extracting dates", .84)
-        pii_source = text if pii_text is None else pii_text
+        pii_source = text if pii_text is None or "pii" not in selected else matching_text(pii_text)
         accelerated = []
         accelerator = None
         if self._accelerate:
@@ -191,7 +194,7 @@ class BrowserAnalyzer:
                     accelerated.append("datetime")
                 except Exception:
                     pass  # Encoding limitations, Wasm trap or memory pressure.
-            dates = tuple(extract_dates(text, lang, digit_starts=offsets,reference_date=reference_date))
+            dates = tuple(extract_dates(original, lang, digit_starts=offsets,reference_date=reference_date))
         if entities:
             if progress:
                 progress("Repairing model spans", .88)
@@ -205,7 +208,7 @@ class BrowserAnalyzer:
             entities = repair_institution_boundaries(text,repair_subword_boundaries(text, repair_roster_names(text,non_date)),lang)
             entities = link_organisation_acronyms(text, entities, lang)
             if "datetime" in selected:
-                dates = add_biographical_dates(text, dates, entities)
+                dates = add_biographical_dates(original, dates, entities)
             entities = combine_address_spans(text, entities, dates=dates)
             entities = annotate_country_aliases(text,entities,lang)
         if "pii" in selected and progress:

@@ -1,6 +1,11 @@
 // TEAVE model-free browser extraction. A host supplies the phone parser;
 // no source text or identifiers ever leave this module.
+// Standalone wheel module: mirror _spacing.py without changing UTF-16 or
+// code-point positions. Keep line/paragraph breaks and tabs distinct.
+const matchingText=text=>text.replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/gu,' ');
+
 export function paymentCardNetworks(value) {
+  value=matchingText(value);
   if(!/^[0-9](?:[ -]?[0-9]){11,18}$/.test(value))return [];
   const digits=value.replace(/[ -]/g,''),n=digits.length;
   const sum=[...digits].reverse().reduce((total,raw,i)=>{
@@ -20,6 +25,10 @@ export function paymentCardNetworks(value) {
 }
 
 export function paymentCardSpans(text){
+  return cardMatches(matchingText(text));
+}
+
+function cardMatches(text){
   return [...text.matchAll(/(?<![\p{L}\p{N}_]|\d[ -])[2-6](?:[ -]?\d){11,18}(?![\p{L}\p{N}_]|[ -]\d)/gu)]
     .flatMap(match=>{
       const networks=paymentCardNetworks(match[0]);
@@ -75,7 +84,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   // verification and no checksum. Seven-digit mobile ranges are §20 exceptions.
   const eeOrdinary=/^(?:(?:3[23589]|4[3-8]|6\d|7[1-9]|88)\d{5}|40\d{6}|(?:5\d|8[1-4])\d{6}|(?:50|52)\d{5}|(?:51[0-8]|55[0-4]|55[78])\d{4}|(?:5195|564[0-4]|565[1-589])\d{3}|70[0-2]\d{5}|8000\d{6}|8001\d{4}|800[2-9]\d{3}|900\d{4})$/;
   function normalisePhone(value,country='EE',{allowShort=false}={}) {
-    const raw=String(value||'').trim();if(!/^[+\d ()-]+$/.test(raw))return null;
+    const raw=matchingText(String(value||'')).trim();if(!/^[+\d ()-]+$/.test(raw))return null;
     const digits=raw.replace(/\D/g,'');if(!digits||digits.length>17)return null;
     const international=raw.startsWith('+')||raw.startsWith('00');
     if(!international&&country==='EE'&&allowShort&&/^(?:116\d{3}|1\d{2,4})$/.test(digits))
@@ -486,7 +495,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
   };
 
   function luhn(value) {
-    const digits=value.replace(/[ -]/g,'');
+    const digits=matchingText(value).replace(/[ -]/g,'');
     if(!/^\d{12,19}$/.test(digits)||/^([0-9])\1+$/.test(digits))return false;
     let sum=0;
     for(let i=digits.length-1,alternate=false;i>=0;i--,alternate=!alternate) {
@@ -495,7 +504,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     return sum%10===0;
   }
   function validIban(value) {
-    const compact=value.replace(/[ \t]/g,'').toUpperCase();
+    const compact=matchingText(value).replace(/[ \t]/g,'').toUpperCase();
     if(!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(compact)||compact.length!==ibanLengths[compact.slice(0,2)])return false;
     let mod=0;
     for(const char of compact.slice(4)+compact.slice(0,4))for(const digit of /[A-Z]/.test(char)?String(char.charCodeAt(0)-55):char)mod=(mod*10+Number(digit))%97;
@@ -575,7 +584,12 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     });
     scan(ibanPattern,'IBAN_CODE',value=>validIban(value)?'checksum':'possible-identifier');
     scan(/(?<![\p{L}\p{N}])\d{6}[+\-YXWVUABCDEF]\d{3}[0-9A-Z](?![\p{L}\p{N}])/giu,'FI_PERSONAL_CODE',value=>finnishPersonalCodeInfo(value)?'checksum-and-calendar':'possible-identifier');
-    raw.push(...paymentCardSpans(text));
+    const ibans=raw.filter(span=>span.kind==='IBAN_CODE');
+    let ibanIndex=0;
+    for(const card of cardMatches(text)){
+      while(ibans[ibanIndex]?.end<=card.start)ibanIndex++;
+      if(!(ibans[ibanIndex]?.start<card.end))raw.push(card);
+    }
     raw.push(...phoneCandidates(text,phoneCountry));
     raw.push(...organizationCodeCandidates(text,organizationCodes));
     scan(/\b\d{2,3}[ -]?[A-Z]{3}\b/g,'CAR_NUMBER',(value,start)=>!/(?:EUR|USD|EEK|GBP|PDF)$/.test(value)&&context('car',start,value.length)?'contextual-candidate':false);
@@ -599,7 +613,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     });
     for(const term of denylist.slice(0,100)) {
       if(typeof term!=='string'||!term.trim()||term.length>200)continue;
-      const escaped=term.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      const escaped=matchingText(term.trim()).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
       scan(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`,'giu'),'DENYLIST_MATCH',()=> 'user-term');
     }
     // A single linear offset table, not Array.from(prefix) per match (quadratic
@@ -635,7 +649,7 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     return output;
   }
 
-  function maskSensitiveText(text,spans=detectSensitiveSpans(text)) {
+  function maskSensitiveText(text,spans=detectSensitiveSpans(matchingText(text))) {
     const chars=Array.from(text),mask=new Uint8Array(chars.length);
     for(const {start,end} of spans)mask.fill(1,start,end);
     return chars.map((char,i)=>mask[i]&&/[\p{L}\p{N}]/u.test(char)?'x':char).join('');
@@ -668,7 +682,10 @@ export function createStructuredAnalyzer(parsePhoneNumberFromString) {
     };
   }
 
-  return Object.freeze({recognizeStructured,detectMoneySpans,detectSensitiveSpans,detectDateBearingNumbers,
+  const withSpacing=fn=>(text,...args)=>fn(matchingText(text),...args);
+  return Object.freeze({recognizeStructured:withSpacing(recognizeStructured),
+    detectMoneySpans:withSpacing(detectMoneySpans),detectSensitiveSpans:withSpacing(detectSensitiveSpans),
+    detectDateBearingNumbers,
     maskSensitiveText,luhn,validIban,personalCodeChecks,normalisePhone,countryForLanguage,
     finnishPersonalCodeInfo,validFinnishBusinessCode});
 }

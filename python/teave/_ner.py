@@ -9,6 +9,7 @@ from typing import Any, Callable, Protocol, Sequence
 from ._language import Language, resolve_language
 from ._models import MODELS, _Model, prepare_model as _prepare_model
 from ._pii import default_workers
+from ._spacing import matching_text
 
 _LABELS = {"PER": "PERSON", "PERSON": "PERSON", "ORG": "ORGANIZATION", "ORGANIZATION": "ORGANIZATION",
            "LOC": "LOCATION", "LOCATION": "LOCATION", "GPE": "LOCATION",
@@ -125,7 +126,7 @@ class _WindowedNER:
         with self._lock:
             runtime = self._session(self._key(language))
             np = runtime.np
-            encoding = runtime.tokenizer.encode(text)
+            encoding = runtime.tokenizer.encode(matching_text(text))
             windows = [encoding, *encoding.overflowing]
             tokens: dict[tuple[int, int], tuple[int, str, float]] = {}
             for i in range(0, len(windows), runtime.batch_size):

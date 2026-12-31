@@ -9,6 +9,7 @@ import phonenumbers
 from ._dates.span_index import SpanIndex
 from ._isbn import isbn_matches
 from ._cards import payment_card_networks
+from ._spacing import matching_text
 from ._language import Language, resolve_language
 try:
     from ._native import Scanner
@@ -96,11 +97,13 @@ def _result(text: str, language: Language, raw: list[_NativeRow]) -> tuple[PIISp
 def recognize_pii(text: str, language: str | None = None) -> tuple[PIISpan, ...]:
     """Return local PII candidates as source offsets, without copying sensitive values."""
     lang = resolve_language(text, language)
+    text = matching_text(text)
     return _result(text, lang, _scanner(1).scan(text))
 
 
 def _pii_many(texts: Sequence[str], languages: Sequence[Language], workers: int) -> list[tuple[PIISpan, ...]]:
-    raw = _scanner(workers).scan_many(list(texts))
+    texts = [matching_text(text) for text in texts]
+    raw = _scanner(workers).scan_many(texts)
     return [_result(text, language, rows) for text, language, rows in zip(texts, languages, raw, strict=True)]
 
 

@@ -2,7 +2,7 @@
 
 ## 0.2.15
 
-- Parse dates across non-breaking and thin spaces without changing source offsets.
+- Treat typeset spaces like ordinary spaces for dates, NER, addresses, identifiers and browser money extraction. Keep the original text, character offsets and line breaks.
 - Join numbered street names, postal codes, towns and optional Estonian country names, including line-wrapped localities.
 
 ## 0.2.14

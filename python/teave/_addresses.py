@@ -152,6 +152,20 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
                         and street_name[0] <= item.start < item.end <= street_name[1])
                    and id(item) not in consumed for item in rows)
 
+    # A five-digit postal code disambiguates a street with no designator.
+    # Allow a single physical wrap before the city, never a paragraph.
+    gap = r"[ \t\u00a0\u202f]"
+    postal = (rf"(?<!\w)[A-ZÕÄÖÜŠŽ]{_NAME}{gap}+[1-9]\d{{0,3}}[a-zA-Z]?,{gap}*"
+              rf"\d{{5}}(?:{gap}+|{gap}*\r?\n{gap}*)[A-ZÕÄÖÜŠŽ]{_NAME}"
+              rf"(?:,{gap}*Eesti(?:{gap}+Vabariik)?)?\b")
+    for match in re.finditer(postal, text):
+        start, end = match.span()
+        witnessed = location_index.overlaps(start, end)
+        if witnessed and permitted(start, end):
+            added.append(replace(witnessed[0], start=start, end=end, raw_label="ADDRESS_RECONSTRUCTION",
+                                 canonical_text=" ".join(match[0].split())))
+            consumed.update(id(item) for item in witnessed)
+
     # A house number followed by a locality and named administrative unit
     # is also sufficient evidence for streets without a designator.
     administrative = rf"\b[A-ZÕÄÖÜŠŽ]{_NAME}[ \t]+{_NUMBER},[ \t]+{_NAME},[ \t]+{_NAME}[ \t]+(?:maakond|vald)(?:,[ \t]+Eesti)?\b"

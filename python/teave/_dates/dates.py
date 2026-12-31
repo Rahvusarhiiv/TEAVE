@@ -2491,6 +2491,11 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
                   reference_date: date | str | None = None) -> list[DateSpan]:
     if language not in MONTH_ROOTS:
         return []
+    # EPUB and typesetting spaces are horizontal separators. Keep line and
+    # paragraph boundaries intact, and return the exact original slices.
+    original = text
+    if re.search(r"[\u00a0\u2000-\u200a\u202f\u205f\u3000]", text):
+        text = re.sub(r"[\u00a0\u2000-\u200a\u202f\u205f\u3000]", " ", text)
     digits = DigitIndex(text, digit_starts)
     exact_candidates = _numeric_dates(text, language, digits)
     exact_candidates.extend(_shared_month_day_ranges(text, language, digits))
@@ -2568,4 +2573,7 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         merged = _attach_estonian_dayparts(text, _attach_estonian_clock_times(text, merged))
     relative = relative_days(text,language,merged,reference_date)
     extra = _estonian_unanchored_times(text, (*merged,*relative)) if language == "et" else []
-    return sorted((*merged,*relative,*extra),key=lambda item:item.start) if relative or extra else merged
+    result = sorted((*merged,*relative,*extra),key=lambda item:item.start) if relative or extra else merged
+    if original is not text:
+        return [replace(d, text=original[d.start:d.end]) for d in result]
+    return result

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.15
+
+- Parse dates across non-breaking and thin spaces without changing source offsets.
+- Join numbered street names, postal codes, towns and optional Estonian country names, including line-wrapped localities.
+
 ## 0.2.14
 
 - Parse grouped BCE years, Roman centuries, half centuries and standalone Estonian seasons. Distinguish ages from calendar years.

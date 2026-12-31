@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from ._ner import EntitySpan
+from ._spacing import matching_text
 from ._dates.schemas import DateSpan
 from ._dates.span_index import SpanIndex
 
@@ -108,6 +109,7 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
     Dates and overlapping entity types block joins, except a mislabelled
     street name backed by a street designator, building number and locality.
     """
+    text = matching_text(text)
     spans_list=[]
     for item in entities:
         if item.label!="LOCATION":
@@ -152,10 +154,12 @@ def combine_address_spans(text: str, entities: Sequence[EntitySpan], *,
                         and street_name[0] <= item.start < item.end <= street_name[1])
                    and id(item) not in consumed for item in rows)
 
-    # A five-digit postal code disambiguates a street with no designator.
+    # A five-digit postal code disambiguates even an inline street without
+    # a designator. Keep common street designators inside the match too.
     # Allow a single physical wrap before the city, never a paragraph.
-    gap = r"[ \t\u00a0\u202f]"
-    postal = (rf"(?<!\w)[A-ZÕÄÖÜŠŽ]{_NAME}{gap}+[1-9]\d{{0,3}}[a-zA-Z]?,{gap}*"
+    gap = r"[ \t]"
+    postal = (rf"(?<!\w)[A-ZÕÄÖÜŠŽ]{_NAME}{gap}+(?:(?i:{_STREET_ENDING}|t\.){gap}+)?"
+              rf"[1-9]\d{{0,3}}[a-zA-Z]?,{gap}*"
               rf"\d{{5}}(?:{gap}+|{gap}*\r?\n{gap}*)[A-ZÕÄÖÜŠŽ]{_NAME}"
               rf"(?:,{gap}*Eesti(?:{gap}+Vabariik)?)?\b")
     for match in re.finditer(postal, text):

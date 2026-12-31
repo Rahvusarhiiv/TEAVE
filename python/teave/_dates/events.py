@@ -9,6 +9,7 @@ from typing import Literal
 from .schemas import DateSpan
 from .event_vocabulary import EVENT_CUES
 from .archival_event_cues import archival_date_cue
+from .._spacing import matching_text
 
 
 ADULT_FIELDS = {
@@ -312,7 +313,7 @@ def classify_date_cue(
     # both spouses before "abielu". Only widen this explicitly date-led case.
     date_led = _date_led_entry(source_text, span)
     end = min(len(source_text), span.end + (220 if date_led else 64))
-    window = source_text[start:end]
+    window = matching_text(source_text[start:end])
     candidates: list[tuple[int, int, int, DateEventCue]] = []
     direction_rank = {"before": 0, "overlap": 1, "after": 2}
     for priority, (label, emoji, pattern) in enumerate(_DOCUMENT_DATE_EVENTS):

@@ -14,6 +14,7 @@ from .dates import (MONTH_ROOTS, ROMAN_MONTHS, ESTONIAN_CALENDAR_MONTHS,
                     ESTONIAN_AMBIGUOUS_MONTH, _ET_WEEKDAY)
 from .historical_dates import _month_number, _shadow_text
 from .schemas import DateSpan
+from .._spacing import matching_text
 
 
 @lru_cache(maxsize=4)
@@ -27,31 +28,32 @@ def _month_patterns(language: str):
 
 
 def date_month_mask_ranges(item: DateSpan, language: str) -> tuple[tuple[int, int], ...]:
+    text = matching_text(item.text)
     if item.pattern == 'estonian-quarter':
-        return tuple(m.span(1) for m in re.finditer(r'(?<!\w)(IV|III|II|I)(?=\.?\s+kvartal)',item.text,re.I))
+        return tuple(m.span(1) for m in re.finditer(r'(?<!\w)(IV|III|II|I)(?=\.?\s+kvartal)',text,re.I))
     values = (item.normalized, item.range_end, *item.alternatives)
     months = {int(match[1]) for value in values if value
               and (match := re.match(r'^(?:\d{4}-|--)(\d{2})', value))}
-    ranges = [m.span() for m in _ET_WEEKDAY.finditer(item.text)] if language == "et" else []
+    ranges = [m.span() for m in _ET_WEEKDAY.finditer(text)] if language == "et" else []
     if language == "et":
         ranges.extend(m.span() for m in re.finditer(
             r"\b(?:samal|täna|eile|üleeile|homme|ülehomme|keva\w*|sügis\w*|suve\w*|talv\w*|"
             r"(?:vara)?hommik\w*|(?:hilis)?õhtu\w*|(?:keskpäev|pärastlõun|ennelõun)\w*|"
             r"algu\w*|lõp\w*|keskpaig\w*|keskpäi\w*|esimese|teise|viimaseil|viimase)\b",
-            item.text,re.I))
+            text,re.I))
         if item.weekdays:
-            ranges.extend(m.span() for m in re.finditer(r"\b(?:äri|püha)[-\s]*pä[ei][vw]iti\b",item.text,re.I))
+            ranges.extend(m.span() for m in re.finditer(r"\b(?:äri|püha)[-\s]*pä[ei][vw]iti\b",text,re.I))
     if not months:
         return tuple(ranges)
-    if language == 'et' and '\n' in item.text:
+    if language == 'et' and '\n' in text:
         # A month stem recognised across an OCR wrap is still one value.
         # The editor masks the letters and leaves the line break intact.
         for month in months:
             root = ESTONIAN_CALENDAR_MONTHS.get(month, '')
             if r'\n' in root:
-                ranges.extend(match.span() for match in re.finditer(rf'(?<!\w)(?:{root})(?!\w)', item.text, re.I)
+                ranges.extend(match.span() for match in re.finditer(rf'(?<!\w)(?:{root})(?!\w)', text, re.I)
                               if '\n' in match[0])
-    for word in re.finditer(r'[^\W\d_]+', item.text):
+    for word in re.finditer(r'[^\W\d_]+', text):
         raw = word[0]
         token = _shadow_text(raw, language).text if language in {'et', 'lv'} else raw
         historic = _month_number(token, language) if language in {'et', 'lv'} else None

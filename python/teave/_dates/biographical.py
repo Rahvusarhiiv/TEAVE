@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 import re
 
+from .._spacing import matching_text
 from .era_dates import era_dates
 from .schemas import DateSpan
 from .span_index import SpanIndex
@@ -36,6 +37,10 @@ def _iso(value):
 
 def person_life_annotations(text, entities):
     """Require a person span and complete parentheses, without absorbing case endings."""
+    if not entities:
+        return ()
+    original = text
+    text = matching_text(text)
     annotations = {}
     for entity in entities:
         if (entity.label != 'PERSON' or getattr(entity, 'grouping_suppressed', False)
@@ -71,7 +76,8 @@ def person_life_annotations(text, entities):
             continue
         if (previous := annotations.get((start, end))) is not None and previous.person_start <= entity.start:
             continue
-        span = replace(span, event_category='Life span' if span.range_end else 'Birth',
+        span = replace(span, text=original[start:end],
+                       event_category='Life span' if span.range_end else 'Birth',
                        event_emoji='⏳' if span.range_end else '🎂',
                        category_sources=('Biographical name notation',))
         annotations[(start, end)] = PersonLife(entity.start, entity.end, span)

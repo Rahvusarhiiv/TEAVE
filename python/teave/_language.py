@@ -4,6 +4,8 @@ from typing import Literal, cast
 from langdetect import DetectorFactory, LangDetectException
 from langdetect.detector_factory import PROFILES_DIRECTORY
 
+from ._spacing import matching_text
+
 Language = Literal["et", "fi", "lv", "ru"]
 SUPPORTED_LANGUAGES = frozenset({"et", "fi", "lv", "ru"})
 _factory: DetectorFactory | None = None
@@ -28,7 +30,7 @@ def language_candidates(text: str) -> tuple[tuple[str, float], ...]:
                 _factory = factory
     detector = _factory.create()
     try:
-        detector.append(text)
+        detector.append(matching_text(text))
         return tuple((candidate.lang, candidate.prob) for candidate in detector.get_probabilities())
     except LangDetectException:
         return ()

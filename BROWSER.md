@@ -68,6 +68,13 @@ selected model folder must contain `config.json`, `tokenizer.json`, and
    analysis uses repaired text, `pii_text` can preserve offsets in the
    original transcription.
 
+TEAVE matches Unicode space separators (including thin and non-breaking
+spaces) as ordinary spaces. This also applies to the NER worker request and
+the wheel's structured JavaScript analyser. Each separator keeps its original
+position; tabs and line breaks stay distinct. Slice the original input by
+code point for display and masking. For UTF-8 files, compute byte offsets
+from the original input, not the worker request.
+
 The NER worker reuses exact, already aligned windows from the previous
 analysis with the same model and device. An edited window still runs FP32
 inference. Cached windows stay in that worker's memory and are discarded

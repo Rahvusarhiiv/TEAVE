@@ -1,8 +1,29 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createStructuredAnalyzer} from '../python/teave/_browser_structured.mjs';
+import {createStructuredAnalyzer,paymentCardNetworks,paymentCardSpans} from '../python/teave/_browser_structured.mjs';
 
 const analyzer=createStructuredAnalyzer(()=>undefined);
+
+test('typeset spaces preserve source offsets for combined and direct extraction',()=>{
+  const plain='📚 50 000 eurot; 4111 1111 1111 1111; EE38 2200 2210 2014 5685; Anna Tamm';
+  const options={language:'et',denylist:['Anna\u202fTamm']};
+  const expected=analyzer.recognizeStructured(plain,options);
+  assert.deepEqual(expected.money[0].amounts,['50000']);
+  assert.deepEqual(expected.sensitive.map(s=>s.kind),['CREDIT_CARD','IBAN_CODE','DENYLIST_MATCH']);
+  for(const space of '\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000'){
+    const text=plain.replaceAll(' ',space);
+    assert.deepEqual(analyzer.recognizeStructured(text,options),expected);
+    assert.deepEqual(analyzer.detectMoneySpans(text,options),expected.money);
+    assert.deepEqual(analyzer.detectSensitiveSpans(text,options),expected.sensitive);
+    const card='4111 1111 1111 1111'.replaceAll(' ',space);
+    assert.deepEqual(paymentCardNetworks(card),['Visa']);
+    assert.equal(paymentCardSpans(text)[0].start,text.indexOf(card));
+    assert.equal(analyzer.maskSensitiveText(card),card.replace(/\d/g,'x'));
+    assert.ok(analyzer.validIban('EE38 2200 2210 2014 5685'.replaceAll(' ',space)));
+  }
+  assert.deepEqual(paymentCardSpans('4111 1111\n1111 1111'),[]);
+  assert.deepEqual(analyzer.detectSensitiveSpans('EE38 4111 1111 1111 1111').map(s=>s.kind),['IBAN_CODE']);
+});
 
 test('alternative amounts are separate but kuni shares the scale and currency',()=>{
   const amounts=text=>analyzer.detectMoneySpans(text,{language:'et'});

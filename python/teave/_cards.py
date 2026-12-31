@@ -1,9 +1,12 @@
 """Local, non-authoritative payment-card format checks."""
 import re
 
+from ._spacing import matching_text
+
 
 def payment_card_networks(value: str) -> tuple[str, ...]:
     """Return possible networks for a Luhn-valid PAN; never verifies an account."""
+    value = matching_text(value)
     if not re.fullmatch(r"[0-9](?:[ -]?[0-9]){11,18}", value):
         return ()
     digits = value.replace(" ", "").replace("-", "")

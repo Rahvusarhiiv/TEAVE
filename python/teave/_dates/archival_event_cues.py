@@ -1,6 +1,8 @@
 """Narrow archival date cues, shared with TeXplorer's release bridge."""
 import re
 
+from .._spacing import matching_text
+
 ARCHIVAL_CUES = (
     ("Transaction", "💱", r"\b(?:arve|lasku|rēķins|сч[её]т)(?=\s*(?:nr|nro|№|kuup[äa]ev|päiväys|datums|дата))"),
     ("Deadline", "⏳", r"\b(?:tähtajaga|tähtajaks|tähtaeg|määrä(?:aika\w*|päiv\w*)|termiņ\w*|крайний\s+срок|срок\s+подачи)\b"),
@@ -25,7 +27,7 @@ _ABBREVIATION = re.compile(r"\b(?:nr|no|a|sead|apr|now|nom|dets|okt)\.",re.I)
 def archival_date_cue(text, start, end):
     """Return one cue and absolute offsets, without guessing across paragraphs."""
     lo=max(0,start-65)
-    window=text[lo:min(len(text),end+170)]
+    window=matching_text(text[lo:min(len(text),end+170)])
     candidates=[]
     for label,emoji,pattern in _PATTERNS:
         for match in pattern.finditer(window):
@@ -35,7 +37,7 @@ def archival_date_cue(text, start, end):
                 continue
             if not before and a<end:
                 continue
-            gap=text[b:start] if before else text[end:a]
+            gap=window[b-lo:start-lo] if before else window[end-lo:a-lo]
             distance=len(gap)
             if (distance>48 and label!="Conflict") or re.search(r"\r?\n[ \t]*\r?\n|[!?;]",gap):
                 continue

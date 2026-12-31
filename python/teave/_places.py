@@ -8,13 +8,14 @@ from functools import lru_cache
 from importlib.resources import files
 
 from ._language import SUPPORTED_LANGUAGES
+from ._spacing import matching_text
 
 _CASE_ENDING = re.compile(r"(?:sse|st|lt|le|ga|ni|l|s)$")
 _MAA = re.compile(r"maa(?:sse|st|lt|le|ga|ni|l|s)?$")
 
 
 def _key(value: str, language: str) -> str:
-    value = unicodedata.normalize("NFC", value).strip(" .").casefold()
+    value = unicodedata.normalize("NFC", matching_text(value)).strip(" .").casefold()
     return value.replace("ё", "е") if language == "ru" else value
 
 

@@ -1,8 +1,10 @@
 import asyncio
+import json
+from dataclasses import asdict
 
 import pytest
 
-from teave import recognize_datetimes
+from teave import EntitySpan, recognize_datetimes
 from teave.browser import BrowserAnalyzer
 
 
@@ -23,6 +25,22 @@ def test_periods(text,start,end):
 
 def test_not_years():
     assert not recognize_datetimes("Vanus umbes 1000 aastat, 2000 aasta vanust. IIII sajandil.", "et")
+
+
+@pytest.mark.parametrize("space", [" ", "\u00a0", "\u202f", "\u2009"])
+def test_typeset_years_after_entities(space):
+    text = ("📖 Ralph E. Gomory 2005. aastal ilmunud. Apple’i 1997. aasta kuulsas "
+            "reklaamikampaanias. Ainuüksi 2007. aastal aga oli 1990. aastaiks elu-töö.").replace(" ", space)
+
+    async def infer(request):
+        start = text.index("Ralph")
+        return json.dumps({"dtype":"fp32", "device":"wasm", "entities":[
+            asdict(EntitySpan(start, start+len("Ralph E. Gomory"), "PERSON", .9, "B-PER"))]})
+
+    dates = recognize_datetimes(text, "et")
+    assert [d.normalized for d in dates] == ["2005","1997","2007","1990"]
+    assert all(text[d.start:d.end] == d.text for d in dates)
+    assert asyncio.run(BrowserAnalyzer(infer).analyze(text, "et")).analysis.dates == dates
 
 
 def test_browser_and_python_parity():

@@ -5,6 +5,18 @@ import pytest
 from teave import DateSpan, EntitySpan, combine_address_spans
 
 
+@pytest.mark.parametrize("text", [
+    "Tornimäe 2, 15010 Tallinn, Eesti Vabariik",
+    "Tornimäe 2, 15010 Tallinn", "Sakala 4, 15030 Tallinn",
+    "Endla 10a, 10122\nTallinn", "Endla 10a, 10122 Tallinn",
+])
+def test_postcode_after_unnamed_street_type(text):
+    source = "Aadress: " + text + "."
+    row, = combine_address_spans(source, entities(source,(text.split()[0],"Tallinn","Eesti Vabariik")))
+    assert source[row.start:row.end] == text
+    assert row.canonical_text == " ".join(text.split())
+
+
 @pytest.mark.parametrize("text,street,canonical", [
     ("Tallinn, Laki t. 26", "Laki", "Laki tee 26, Tallinn"),
     ("10146 Tallinn\n\nHarju t. 1", "Harju", "Harju tee 1, 10146 Tallinn"),

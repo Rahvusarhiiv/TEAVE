@@ -6,6 +6,7 @@ from datetime import date
 from typing import Sequence
 
 from .._date_index import DigitIndex
+from .._spacing import matching_text
 from .date_years import expand_year, ESTONIAN_YEAR_WORD, YEAR_NUMBER, YEAR_WORD, YEAR_GAP, YEAR_SEPARATOR, labelled_years
 from .historical_dates import extract_historical_dates
 from .schemas import DateSpan
@@ -2491,6 +2492,8 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
                   reference_date: date | str | None = None) -> list[DateSpan]:
     if language not in MONTH_ROOTS:
         return []
+    original = text
+    text = matching_text(text)
     digits = DigitIndex(text, digit_starts)
     exact_candidates = _numeric_dates(text, language, digits)
     exact_candidates.extend(_shared_month_day_ranges(text, language, digits))
@@ -2568,4 +2571,7 @@ def extract_dates(text: str, language: str, *, digit_starts: Sequence[int] | Non
         merged = _attach_estonian_dayparts(text, _attach_estonian_clock_times(text, merged))
     relative = relative_days(text,language,merged,reference_date)
     extra = _estonian_unanchored_times(text, (*merged,*relative)) if language == "et" else []
-    return sorted((*merged,*relative,*extra),key=lambda item:item.start) if relative or extra else merged
+    result = sorted((*merged,*relative,*extra),key=lambda item:item.start) if relative or extra else merged
+    if original is not text:
+        return [replace(d, text=original[d.start:d.end]) for d in result]
+    return result

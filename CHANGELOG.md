@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.15
+
+- Treat typeset spaces like ordinary spaces for dates, NER, addresses, identifiers and browser money extraction. Keep the original text, character offsets and line breaks.
+- Join numbered street names, postal codes, towns and optional Estonian country names, including line-wrapped localities.
+
 ## 0.2.14
 
 - Parse grouped BCE years, Roman centuries, half centuries and standalone Estonian seasons. Distinguish ages from calendar years.

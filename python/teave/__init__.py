@@ -19,6 +19,7 @@ from ._browser_boundary import repair_institution_boundaries
 from ._acronyms import link_organisation_acronyms
 from ._isbn import ISBNParts, ISBN_RANGE_URL, decode_isbn, isbn13, isbn_registration_group
 from ._roster import repair_roster_names
+from ._spacing import matching_text
 from ._places import annotate_country_aliases, country_alias
 from ._pii import PII_BACKEND, PIISpan, _pii_many, default_workers, recognize_pii, redact
 from ._cards import payment_card_networks
@@ -63,6 +64,7 @@ def recognize_entities(text: str, language: str | None = None, *, backend: NERBa
                        combine_addresses: bool = True) -> tuple[EntitySpan, ...]:
     """Recognize names, fetching a full-precision checkpoint if needed."""
     lang = resolve_language(text, language)
+    text = matching_text(text)
     spans = checked_entities(text, lang,
                              backend if backend is not None else _default_ner())
     spans = link_organisation_acronyms(text, repair_institution_boundaries(text,repair_roster_names(text,spans),lang), lang)
